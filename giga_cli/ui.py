@@ -95,7 +95,8 @@ class UI:
     def make_live(self, spinner: Spinner):
         from rich.live import Live
 
-        return Live(spinner, console=self.console, refresh_per_second=15)
+        # transient=True: потоковый предпросмотр стирается, финальный ответ печатается один раз
+        return Live(spinner, console=self.console, refresh_per_second=15, transient=True)
 
     def progress(self, text: str) -> Group:
         return Group(Markdown(text))

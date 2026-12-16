@@ -194,9 +194,8 @@ class GigaApp:
                 self.ui.print(self.ui.tr("unknown_command", cmd=cmd))
                 continue
 
-            # обычный запрос к агенту
+            # обычный запрос к агенту: строка ввода остаётся вопросом, без дублирования рамкой
             self.session.turns += 1
-            self.ui.question(q)
             self.session.log_transcript("user", q)
 
             plan_text = ""

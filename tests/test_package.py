@@ -1287,6 +1287,18 @@ class TestContextUsage(BaseCase):
         _, limit = app.agent.context_usage(app.agent.build_history())
         self.assertEqual(limit, app.config.max_tokens_per_session)
 
+    def test_interactive_does_not_duplicate_question_or_answer(self):
+        app = self.make_app(
+            mode="ask",
+            responses=[[chunk_content("Уникальный ответ модели")]],
+            console_input=FakeConsoleInput(["привет", "/exit"]),
+        )
+        app.run_interactive()
+        out = app.ui.console.file.getvalue()
+        self.assertEqual(out.count("Уникальный ответ модели"), 1)
+        self.assertEqual(out.count("🤖 Giga"), 1)
+        self.assertNotIn("👤 Вы", out)
+
 
 if __name__ == "__main__":
     unittest.main()
