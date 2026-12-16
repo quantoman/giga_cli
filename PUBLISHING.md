@@ -73,7 +73,7 @@
 ## 4. Автоматическая публикация через GitHub Actions (Trusted Publishing, без токена)
 
 1. На PyPI: **Your projects → giga-cli → Publishing** (или Account → Publishing → Add a pending publisher).
-2. Укажи: owner `quantoman`, repository `giga-cli`, workflow `publish.yml`, environment `pypi`.
+2. Укажи: owner `quantoman`, repository `giga_cli`, workflow `publish.yml`, environment `pypi`.
 3. Добавь в репозиторий `.github/workflows/publish.yml`:
 
    ```yaml

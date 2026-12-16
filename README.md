@@ -1,7 +1,7 @@
 # Giga CLI
 
-[![CI](https://github.com/quantoman/giga-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/quantoman/giga-cli/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/quantoman/giga-cli)](https://github.com/quantoman/giga-cli/releases)
+[![CI](https://github.com/quantoman/giga_cli/actions/workflows/ci.yml/badge.svg)](https://github.com/quantoman/giga_cli/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/quantoman/giga_cli)](https://github.com/quantoman/giga_cli/releases)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![PyPI](https://img.shields.io/badge/PyPI-soon-lightgrey)](https://pypi.org/project/giga-cli/)
 
@@ -62,8 +62,8 @@ pip install giga-cli
 Локально из исходников:
 
 ```bash
-git clone https://github.com/quantoman/giga-cli.git
-cd giga-cli
+git clone https://github.com/quantoman/giga_cli.git
+cd giga_cli
 pip install -e .
 ```
 
