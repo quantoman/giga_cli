@@ -1,19 +1,55 @@
 # Giga CLI
 
-Консольный AI-агент на базе GigaChat (Sber): работает с файлами, выполняет команды, редактирует код и ведёт диалог на русском языке.
+[![CI](https://github.com/quantoman/giga-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/quantoman/giga-cli/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/quantoman/giga-cli)](https://github.com/quantoman/giga-cli/releases)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+[![PyPI](https://img.shields.io/badge/PyPI-soon-lightgrey)](https://pypi.org/project/giga-cli/)
+
+Консольный AI-агент на базе **GigaChat (Sber)**: работает с файловой системой, выполняет команды, точечно правит код, читает PDF и изображения, ведёт диалог на русском языке.
+
+---
+
+## Оглавление
+
+- [Возможности](#возможности)
+- [Требования](#требования)
+- [Установка](#установка)
+- [API-ключ и первый запуск](#api-ключ-и-первый-запуск)
+- [Запуск и флаги](#запуск-и-флаги)
+- [Команды](#команды)
+- [Проектный слой](#проектный-слой)
+- [MCP](#mcp)
+- [Мультимодальность](#мультимодальность)
+- [Безопасность](#безопасность)
+- [Разработка](#разработка)
+- [Структура репозитория](#структура-репозитория)
+- [Публикация](#публикация)
+
+---
 
 ## Возможности
 
-- диалог с моделью в терминале с потоковым выводом и вызовом инструментов;
-- инструменты: `list_dir`, `read_file`, `write_file`, `patch_file`, `grep`, `run_command` (таймауты, фоновые задачи);
-- безопасность: ограничение путей рабочей папкой, чёрный список опасных команд, `protected_files`, маскирование секретов;
-- режимы: `ask` (подтверждения), `full-auto`, `read-only`, `plan`, `--workdir`, `--lang`;
-- сессии: логи, снапшоты, `/diff`, `/revert`, `/restore`, `/export`, `/import`, `/session list|load|delete`;
-- консольный UX: история ввода (`↑/↓`, `Ctrl+R`), автодополнение команд и путей (`Tab`), `Alt+Enter`, `Ctrl+K`, `Ctrl+L`, `Esc` — прервать ответ;
-- проектный слой: `.giga/config.toml`, `.giga/rules/*.md`, `.giga/prompts/*.md`, `.giga/commit_template.txt`, хуки `.giga/hooks/`;
-- MCP-серверы через `~/.giga/mcp.json` и `.giga/mcp.json`;
-- мультимодальность: изображения для vision-моделей, чтение PDF;
-- более 40 slash-команд (`/help` в чате).
+| Блок | Что умеет |
+|---|---|
+| Агент | Диалог с моделью, потоковый вывод, вызов инструментов по function calling |
+| Инструменты | `list_dir`, `read_file`, `write_file`, `patch_file`, `grep`, `run_command` |
+| Безопасность | Пути только внутри рабочей папки, чёрный список команд, `protected_files`, маскирование секретов |
+| Режимы | `ask`, `full-auto`, `read-only`, `plan`, `--workdir`, `--lang` |
+| Сессии | Логи, снапшоты, `/diff`, `/revert`, `/restore`, `/export`, `/import`, `/session` |
+| Консоль | История ввода (`↑/↓`, `Ctrl+R`), `Tab`-автодополнение, `Alt+Enter`, `Ctrl+K`, `Ctrl+L`, `Esc` — прервать ответ |
+| Проектный слой | `.giga/config.toml`, `.giga/rules/*.md`, `.giga/prompts/*.md`, `.giga/hooks/`, `.giga/commit_template.txt` |
+| Расширения | MCP-серверы (`~/.giga/mcp.json`, `.giga/mcp.json`), хуки на события, кастомные команды |
+| Мультимодальность | Изображения для vision-моделей, извлечение текста из PDF |
+| Настройки | Темы TUI, права команд `allow/ask/deny`, `/doctor`, `/update` |
+
+---
+
+## Требования
+
+- Python **3.10+**
+- API-ключ GigaChat (Cloud.ru / Foundation Models)
+
+---
 
 ## Установка
 
@@ -26,59 +62,137 @@ pip install giga-cli
 Локально из исходников:
 
 ```bash
+git clone https://github.com/quantoman/giga-cli.git
+cd giga-cli
 pip install -e .
 ```
 
-## API-ключ
+---
 
-Ключ не хранится в исходниках пакета. При первом запуске CLI спросит его и сохранит в `~/.giga/.env` (на Windows — `C:\Users\<пользователь>\.giga\.env`). Также можно заранее задать переменную окружения `GIGACHAT_API_KEY` или `API_KEY`.
+## API-ключ и первый запуск
+
+Ключ **не хранится в исходниках пакета**. При первом запуске CLI спросит его и сохранит в `~/.giga/.env`
+(на Windows — `C:\Users\<пользователь>\.giga\.env`).
 
 ```bash
 giga
-# Введите ваш API ключ GigaChat: ...
+# Введите ваш API ключ GigaChat: ••••••••
+# ✅ ключ сохранён в C:\Users\<пользователь>\.giga\.env
 ```
 
-## Запуск
+Альтернативы:
+
+- переменная окружения `GIGACHAT_API_KEY` (или `API_KEY`);
+- файл `.env` в папке проекта (читается в dev-режиме; он в `.gitignore`).
+
+Пример `.env` — см. [`.env.example`](.env.example).
+
+---
+
+## Запуск и флаги
 
 ```bash
 giga                                    # интерактивный режим, рабочая папка = cwd
 giga --workdir D:\proj                  # другая рабочая папка
-giga --full-auto                        # без подтверждений
+giga --full-auto                        # правки и команды без подтверждений
 giga --read-only                        # только чтение и безопасные команды
 giga --plan "сделай X"                  # план → выполнение
 giga "напиши тесты для utils.py"        # одна задача, ответ в stdout (код возврата 0/1)
+giga --lang en                          # язык интерфейса/ответов
 python -m giga_cli                      # запуск модулем
-python giga_cli/giga.py                 # запуск обёрткой из папки проекта
 ```
 
-Для запуска из корня репозитория на Windows также есть лаунчеры `giga.bat` / `giga.ps1` в родительской папке.
+| Флаг | Назначение |
+|---|---|
+| `--workdir PATH` | рабочая папка (по умолчанию текущая) |
+| `--full-auto` | не спрашивать подтверждений |
+| `--read-only` | запретить запись и команды вне allow-списка |
+| `--plan` | сначала составить план, потом выполнять |
+| `--lang ru\|en` | язык ответов |
+| `task` | одиночная задача (non-interactive) |
 
-## Полезные команды
+---
 
-- `/help` — полная справка;
-- `/model`, `/mode`, `/plan`, `/permissions allow|deny|remove|reset`;
-- `/add`, `/rm`, `/context`, `/grep`, `/diff`, `/revert`, `/restore`;
-- `/run`, `/test`, `/lint`, `/fmt`, `/git`, `/github`;
-- `/compact`, `/export`, `/import`, `/session`, `/new`, `/reset`;
-- `/doctor`, `/update`, `/theme`, `/lang`, `/prompt`, `/mcp`, `/jobs`, `/kill`.
+## Команды
+
+Полная справка — `/help` в чате.
+
+| Группа | Команды |
+|---|---|
+| Сессия | `/help`, `/exit`, `/quit`, `/clear`, `/reset`, `/new`, `/compact`, `/export`, `/import` |
+| Модели | `/model`, `/model list`, `/model <имя>` |
+| Режимы | `/mode`, `/plan [on\|off]`, `/read-only`, `/full-auto`, `/lang ru\|en` |
+| Права | `/permissions`, `/permissions allow\|deny\|remove <шаблон>`, `/permissions reset`, `/permissions edit` |
+| Контекст | `/add <путь>`, `/add .`, `/rm <путь>`, `/context`, `/grep <шаблон> [путь]` |
+| Diff/правки | `/diff [файл]`, `/revert [файл]`, `/restore <файл>` |
+| Запуск | `/run <команда> [&]`, `/test [фильтр]`, `/lint`, `/fmt` |
+| Git/GitHub | `/git status\|diff\|log\|branch\|commit\|push`, `/github [pr list\|pr create\|issue ...]` |
+| Окружение | `/doctor`, `/update`, `/config`, `/theme [list\|auto\|dark\|light]`, `/keybindings`, `/font`, `/bug`, `/feedback` |
+| Проект | `/prompt [имя] [доп. текст]`, `/prompts`, `/mcp [tools\|reload]`, `/jobs`, `/kill <n>` |
+
+---
 
 ## Проектный слой
 
 ```
 <проект>/
-├── GIGA.md                 # инструкции проекта (или AGENTS.md)
+├── GIGA.md                  # инструкции проекта (или AGENTS.md)
 └── .giga/
-    ├── config.toml         # локальный конфиг (переопределяет ~/.giga/config.toml)
-    ├── rules/*.md          # правила проекта для системного промпта
-    ├── prompts/*.md        # шаблоны промптов: /prompt <имя>
-    ├── hooks/              # before_edit, after_edit, before_command, after_command, on_error
-    ├── commit_template.txt # шаблон сообщения коммита ({session_id})
-    └── mcp.json            # MCP-серверы
+    ├── config.toml          # локальный конфиг (переопределяет ~/.giga/config.toml)
+    ├── rules/*.md           # правила проекта для системного промпта
+    ├── prompts/*.md         # шаблоны промптов: /prompt <имя>
+    ├── hooks/               # before_edit, after_edit, before_command, after_command, on_error
+    ├── commit_template.txt  # шаблон коммита ({session_id})
+    └── mcp.json             # MCP-серверы
 ```
 
-Хуки — исполняемые скрипты (`.py`, `.ps1`, `.sh`, `.bat`), получают JSON на stdin и возвращают JSON-решение на stdout, например `{"decision": "deny", "reason": "нельзя"}`.
+**Локальный конфиг** (`.giga/config.toml`) переопределяет глобальный `~/.giga/config.toml`:
 
-MCP-серверы описываются так:
+```toml
+model = "GigaChat/GigaChat-4-708B-A41"
+lang = "ru"
+theme = "auto"
+mode = "ask"
+timeout_command_sec = 120
+protected_files = [".env", "LICENSE", "migrations/"]
+
+[permissions]
+allow = ["ls", "git status"]
+deny = ["rm -rf /"]
+```
+
+**Правила** `.giga/rules/code-style.md` подмешиваются в системный промпт вместе с `GIGA.md`.
+
+**Шаблон задачи** `.giga/prompts/security.md`;
+
+```text
+Проверь проект на захардкоженные ключи и небезопасные места.
+```
+
+вызов: `/prompt security` или `/prompt security дополнительно проверь .env`.
+
+**Хук** `.giga/hooks/before_edit.py` — JSON на stdin → JSON-решение на stdout:
+
+```python
+import json, sys
+data = json.load(sys.stdin)
+if data.get("path", "").endswith(".lock"):
+    print(json.dumps({"decision": "deny", "reason": "lock-файлы менять нельзя"}))
+else:
+    print(json.dumps({"decision": "allow"}))
+```
+
+**Шаблон коммита** `.giga/commit_template.txt`:
+
+```text
+feat(scope): {session_id}
+```
+
+---
+
+## MCP
+
+MCP-серверы задаются в `~/.giga/mcp.json` (глобально) и `<проект>/.giga/mcp.json` (локально):
 
 ```json
 {
@@ -86,11 +200,38 @@ MCP-серверы описываются так:
     "filesystem": {
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\project"],
+      "env": {},
       "timeout": 20
     }
   }
 }
 ```
+
+Инструменты сервера автоматически регистрируются у модели как `mcp__<сервер>__<инструмент>`.
+Команды: `/mcp` — статус, `/mcp tools` — инструменты, `/mcp reload` — переподключить.
+
+---
+
+## Мультимодальность
+
+- Укажи путь к изображению прямо в сообщении (`screenshot.png` или `"мой скриншот.png"`):
+  оно прикрепится к запросу, если выбранная модель поддерживает vision (`/model list`).
+  Для моделей без vision агент честно предупредит и передаст только текст.
+- `read_file` для `.pdf` извлекает текст через `pdftotext` (poppler) или `pypdf`/`PyPDF2`.
+- Аудио/видео напрямую не анализируются — используй `ffmpeg` для извлечения кадров/дорожки.
+
+---
+
+## Безопасность
+
+- Инструменты работают только внутри рабочей папки (`PathGuard`).
+- Жёсткий чёрный список опасных команд (`rm -rf /`, `format`, `Remove-Item -Recurse` и т.п.) — запрет всегда, даже в `--full-auto`.
+- Права команд: `allow` / `ask` / `deny` из конфига; чёрный список отключить нельзя.
+- `protected_files` (по умолчанию `.env`, `LICENSE`, `migrations/`) — правка запрещена даже в full-auto.
+- Секреты из окружения маскируются в логах и выводе.
+- Ключ API хранится только в `~/.giga/.env` (вне исходников и дистрибутивов).
+
+---
 
 ## Разработка
 
@@ -100,4 +241,43 @@ python -m unittest discover -s tests -v
 python -m build          # wheel и sdist в dist/
 ```
 
-Структура пакета: `giga_cli/cli.py` (точка входа), `app.py` (приложение), `agent.py`, `llm.py`, `session.py`, `security.py`, `config.py`, `project.py`, `hooks.py`, `mcp.py`, `multimodal.py`, `documents.py`, `themes.py`, `input_ux.py`, `tools/`, `commands/`.
+Тесты не требуют сети и API-ключа (используются mock-клиент и фейковый MCP-сервер).
+
+---
+
+## Структура репозитория
+
+```
+giga_cli/
+├── giga_cli/
+│   ├── cli.py            # точка входа (argparse → GigaApp)
+│   ├── app.py            # приложение: интерактивный цикл, one-shot, MCP
+│   ├── agent.py          # цикл «модель ↔ инструменты»
+│   ├── llm.py            # OpenAI-совместимый клиент GigaChat
+│   ├── config.py         # Config, ConfigStore (TOML)
+│   ├── security.py       # PathGuard, CommandPolicy, SecretMasker, Approver
+│   ├── session.py        # сессия, снапшоты, логи, экспорт/импорт
+│   ├── project.py        # rules, prompts, commit template
+│   ├── hooks.py          # хуки событий
+│   ├── mcp.py            # MCP-клиент (stdio JSON-RPC)
+│   ├── multimodal.py     # изображения для vision-моделей
+│   ├── documents.py      # извлечение текста из PDF
+│   ├── input_ux.py       # prompt_toolkit: история, Tab, клавиши, Esc
+│   ├── themes.py         # темы TUI
+│   ├── ui.py             # вывод rich
+│   ├── tools/            # list_dir, read_file, write_file, patch_file, grep, run_command
+│   └── commands/         # slash-команды (meta, session, file, dev, project, mcp)
+├── tests/                # unittest-тесты
+├── pyproject.toml
+├── README.md
+├── PUBLISHING.md
+├── .env.example
+├── .gitignore
+└── MANIFEST.in
+```
+
+---
+
+## Публикация
+
+Пошаговая инструкция по выпуску в PyPI — в [PUBLISHING.md](PUBLISHING.md).
