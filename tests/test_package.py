@@ -647,6 +647,10 @@ class TestSettingsAndStubs(BaseCase):
                 self.prompts.append(prompt)
                 return "test-key-12345"
 
+            def password(self, prompt):
+                self.prompts.append(prompt)
+                return "test-key-12345"
+
             def print(self, message):
                 self.notes.append(message)
 
@@ -671,6 +675,20 @@ class TestSettingsAndStubs(BaseCase):
             os.environ.pop("GIGACHAT_API_KEY", None)
             os.environ.pop("API_KEY", None)
             os.environ.update(saved)
+
+    def test_ui_password_hides_input(self):
+        console = Console(file=io.StringIO(), force_terminal=False, color_system=None)
+        ui = UI(console=console)
+        calls = {}
+
+        def fake_input(prompt, **kwargs):
+            calls["prompt"] = prompt
+            calls["kwargs"] = kwargs
+            return "secret-key"
+
+        ui.console.input = fake_input
+        self.assertEqual(ui.password("Ключ: "), "secret-key")
+        self.assertTrue(calls["kwargs"].get("password"))
 
     def test_updater_versions(self):
         from giga_cli.updater import is_newer, version_tuple

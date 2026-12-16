@@ -68,7 +68,7 @@ def build_llm(ui: UI, env_dir: Optional[Path] = None) -> GigaLLM:
         load_dotenv(env_file)
     key = os.environ.get("GIGACHAT_API_KEY") or ""
     if not key:
-        key = ui.input("Введите ваш API ключ GigaChat: ").strip()
+        key = ui.password("Введите ваш API ключ GigaChat: ").strip()
         if key:
             env_file.parent.mkdir(parents=True, exist_ok=True)
             set_key(str(env_file), "GIGACHAT_API_KEY", key)

@@ -54,6 +54,10 @@ class UI:
     def input(self, prompt: str) -> str:
         return self.console.input(prompt)
 
+    def password(self, prompt: str) -> str:
+        """Скрытый ввод (например, API-ключ не отображается на экране)."""
+        return self.console.input(prompt, password=True)
+
     def spinner(self, text: str = "🧠 думаю…") -> Spinner:
         return Spinner("dots", text=text, style="cyan")
 
