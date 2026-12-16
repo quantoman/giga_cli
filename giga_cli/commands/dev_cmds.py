@@ -27,7 +27,7 @@ class RunCommand(Command):
 
     def execute(self, app, history, args):
         if not args.strip():
-            app.ui.print("укажи команду: /run <команда>")
+            app.ui.print(app.ui.tr("run_usage"))
             return CommandResult()
         app.run_shell(args.strip())
         return CommandResult()
@@ -37,7 +37,7 @@ class TestCommand(Command):
     name = "/test"
 
     def execute(self, app, history, args):
-        command, hint = detect_test_command(app.workdir, args.strip())
+        command, hint = detect_test_command(app.workdir, args.strip(), app.ui.tr)
         if command:
             app.run_shell(command)
         else:
@@ -49,18 +49,19 @@ class LintCommand(Command):
     name = "/lint"
 
     def execute(self, app, history, args):
+        ui = app.ui
         if (app.workdir / "pyproject.toml").exists():
             if not _has_module("ruff"):
-                app.ui.print("❌ ruff не установлен: " + _py_exe("-m", "pip", "install", "ruff"))
+                ui.print(ui.tr("ruff_missing", cmd=_py_exe("-m", "pip", "install", "ruff")))
                 return CommandResult()
             app.run_shell(_py_exe("-m", "ruff", "check", "."))
         elif (app.workdir / "package.json").exists():
             if not which("npx"):
-                app.ui.print("❌ npx не найден (нужен Node.js)")
+                ui.print(ui.tr("npx_missing"))
                 return CommandResult()
             app.run_shell("npx eslint .")
         else:
-            app.ui.print("❓ линтер не определён (нет pyproject.toml/package.json)")
+            ui.print(ui.tr("linter_unknown"))
         return CommandResult()
 
 
@@ -68,18 +69,19 @@ class FmtCommand(Command):
     name = "/fmt"
 
     def execute(self, app, history, args):
+        ui = app.ui
         if (app.workdir / "pyproject.toml").exists():
             if not _has_module("ruff"):
-                app.ui.print("❌ ruff не установлен: " + _py_exe("-m", "pip", "install", "ruff"))
+                ui.print(ui.tr("ruff_missing", cmd=_py_exe("-m", "pip", "install", "ruff")))
                 return CommandResult()
             app.run_shell(_py_exe("-m", "ruff", "format", "."))
         elif (app.workdir / "package.json").exists():
             if not which("npx"):
-                app.ui.print("❌ npx не найден (нужен Node.js)")
+                ui.print(ui.tr("npx_missing"))
                 return CommandResult()
             app.run_shell("npx prettier --write .")
         else:
-            app.ui.print("❓ форматтер не определён")
+            ui.print(ui.tr("formatter_unknown"))
         return CommandResult()
 
 
@@ -89,7 +91,7 @@ class GitCommand(Command):
     def execute(self, app, history, args):
         ui = app.ui
         if not which("git"):
-            ui.print("❌ git не установлен. Поставить: winget install Git.Git")
+            ui.print(ui.tr("git_missing"))
             return CommandResult()
         sub = args.strip() or "status"
         parts = sub.split(None, 1)
@@ -106,10 +108,10 @@ class GitCommand(Command):
                 msg = CommitTemplate(app.workdir).load(app.session.id)
             app.run_shell(f'git commit -m "{msg}"')
         elif action == "push":
-            if ui.confirm("  ⚠️  git push в origin?", default=False):
+            if ui.confirm(ui.tr("git_push_confirm"), default=False):
                 app.run_shell("git " + sub)
         else:
-            ui.print("git: status | diff [args] | log [args] | branch [args] | commit [-m] [сообщение] | push [args]")
+            ui.print(ui.tr("git_usage"))
         return CommandResult()
 
 
@@ -118,7 +120,7 @@ class GithubCommand(Command):
 
     def execute(self, app, history, args):
         if not which("gh"):
-            app.ui.print("❌ GitHub CLI (gh) не установлен. Поставить: winget install GitHub.cli")
+            app.ui.print(app.ui.tr("gh_missing"))
             return CommandResult()
         sub = args.strip()
         if sub.startswith("pr create"):
@@ -132,8 +134,9 @@ class GithubCommand(Command):
         return CommandResult()
 
 
-def detect_test_command(workdir, filter_str: str) -> tuple[str, str]:
+def detect_test_command(workdir, filter_str: str, tr=None) -> tuple[str, str]:
     """Возвращает (команда, подсказка). Команда пустая, если тесты не найдены/нет инструмента."""
+    tr = tr or (lambda key, **kw: key)
     if (
         (workdir / "pyproject.toml").exists()
         or (workdir / "pytest.ini").exists()
@@ -141,15 +144,15 @@ def detect_test_command(workdir, filter_str: str) -> tuple[str, str]:
         or list(workdir.glob("*_test.py"))
     ):
         if not _has_module("pytest"):
-            return "", "❌ pytest не установлен: " + _py_exe("-m", "pip", "install", "pytest")
+            return "", tr("pytest_missing", cmd=_py_exe("-m", "pip", "install", "pytest"))
         command = _py_exe("-m", "pytest")
         if filter_str:
             command += " " + filter_str
         return command, ""
     if (workdir / "package.json").exists():
         if not which("npm"):
-            return "", "❌ npm не найден (нужен Node.js)"
+            return "", tr("npm_missing")
         return ("npm test " + filter_str).strip(), ""
     if (workdir / "go.mod").exists():
         return ("go test ./... " + filter_str).strip(), ""
-    return "", "❓ не нашёл тестов. Подскажи команду: /run pytest -q"
+    return "", tr("no_tests_hint")

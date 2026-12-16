@@ -117,6 +117,12 @@ class Approver:
         if self.config.mode == "full-auto":
             return True
         if self.config.mode == "read-only":
-            self.ui.error(f"⛔ режим read-only: {kind} запрещён")
+            self.ui.error(self.ui.tr("readonly_forbidden", kind=kind))
             return False
-        return self.ui.confirm(f"  ⚠️  Выполнить {kind}? {detail}", default=False)
+        prompt = "  ⚠️  " + self.ui.tr("confirm_action", kind=kind, detail=detail)
+        return self.ui.confirm(
+            prompt,
+            default=False,
+            yes_label=self.ui.tr("confirm_allow_kind", kind=kind),
+            no_label=self.ui.tr("confirm_deny"),
+        )

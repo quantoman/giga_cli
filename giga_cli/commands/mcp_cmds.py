@@ -16,7 +16,7 @@ class MCPCommand(Command):
 
         if sub in ("reload", "connect"):
             adapters = app.reload_mcp()
-            ui.print(f"✅ MCP: серверов {len(manager.clients)}, инструментов {len(adapters)}")
+            ui.print(ui.tr("mcp_reload_done", servers=len(manager.clients), tools=len(adapters)))
             for error in manager.errors:
                 ui.print(f"⚠️ {error}")
             return CommandResult()
@@ -25,25 +25,33 @@ class MCPCommand(Command):
         for name, cfg in manager.servers.items():
             client = manager.clients.get(name)
             if client is not None and client.alive:
-                status = "✅ подключён"
+                status = ui.tr("mcp_status_connected")
             elif any(name in error for error in manager.errors):
-                status = "❌ ошибка"
+                status = ui.tr("mcp_status_error")
             elif not cfg.enabled:
-                status = "— выключен"
+                status = ui.tr("mcp_status_disabled")
             else:
-                status = "— не подключён"
+                status = ui.tr("mcp_status_not_connected")
             count = len(client.tools_cache) if client is not None else 0
             command = " ".join([cfg.command, *cfg.args])[:60]
             rows.append((name, status, str(count), command))
         if rows:
-            ui.console.print(ui.table("MCP-серверы", ["Имя", "Статус", "Инструментов", "Команда"], rows))
+            ui.console.print(ui.table(
+                ui.tr("mcp_servers_title"),
+                [ui.tr("mcp_col_name"), ui.tr("mcp_col_status"), ui.tr("mcp_col_tools"), ui.tr("mcp_col_command")],
+                rows,
+            ))
         else:
-            ui.print("📭 MCP-серверы не настроены (~/.giga/mcp.json или .giga/mcp.json)")
+            ui.print(ui.tr("mcp_none"))
 
         adapters = manager.adapters
         if adapters and (sub in ("tools", "list") or not rows):
             tool_rows = [(adapter.name, adapter.description[:70]) for adapter in adapters]
-            ui.console.print(ui.table("MCP-инструменты", ["Имя", "Описание"], tool_rows))
+            ui.console.print(ui.table(
+                ui.tr("mcp_tools_title"),
+                [ui.tr("mcp_tools_col_name"), ui.tr("mcp_tools_col_desc")],
+                tool_rows,
+            ))
 
         for error in manager.errors:
             ui.print(f"⚠️ {error}")

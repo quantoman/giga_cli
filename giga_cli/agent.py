@@ -172,7 +172,7 @@ class Agent:
             # один assistant-месседж со всеми tool_calls + все tool-ответы с теми же id
             history.append({"role": "assistant", "content": buf or None, "tool_calls": assistant_tool_calls})
             history.extend(tool_messages)
-            self.ui.print("  🔄 продолжаю после инструментов…\n")
+            self.ui.print(self.ui.tr("continuing_after_tools"))
             self.session.log_event("tool_calls", f"{len(tool_calls_buffer)} шт.")
             return self.ask(history, depth + 1, cancel_event=cancel_event)
 

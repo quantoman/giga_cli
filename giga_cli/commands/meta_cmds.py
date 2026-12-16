@@ -9,9 +9,10 @@ from pathlib import Path
 
 from .base import Command, CommandResult
 from ..constants import KNOWN_MODELS, PERM_ALLOW_DEFAULT, PERM_DENY_DEFAULT, VERSION
-from ..help import HELP_TEXT
+from ..help import HELP_TEXT, HELP_TEXT_EN
 from ..input_ux import KEYBINDINGS
 from ..security import BLACKLIST_RE
+from ..selector import Choice
 from ..session import parse_dialog_file
 from ..themes import THEMES
 from ..updater import PACKAGE_NAME, PyPIReleaseChecker, is_newer
@@ -22,7 +23,7 @@ class HelpCommand(Command):
     name = "/help"
 
     def execute(self, app, history, args):
-        app.ui.show_help(HELP_TEXT)
+        app.ui.show_help(HELP_TEXT_EN if app.ui.lang == "en" else HELP_TEXT)
         return CommandResult()
 
 
@@ -39,7 +40,7 @@ class ClearCommand(Command):
 
     def execute(self, app, history, args):
         app.ui.clear()
-        app.ui.print("🗑  история очищена")
+        app.ui.print(app.ui.tr("clear_done"))
         return CommandResult(history=app.agent.build_history())
 
 
@@ -51,7 +52,7 @@ class ResetCommand(Command):
         app.session.edit_stack.clear()
         app.session.context_files.clear()
         app.session.tokens_est = 0
-        app.ui.print("🔄 сессия сброшена (история, планировщик, контекст)")
+        app.ui.print(app.ui.tr("reset_done"))
         return CommandResult(history=app.agent.build_history())
 
 
@@ -61,7 +62,7 @@ class NewCommand(Command):
     def execute(self, app, history, args):
         app.session.new()
         app.session.log_event("start", f"mode={app.config.mode} plan={app.config.plan_mode} workdir={app.workdir}")
-        app.ui.print(f"🆕 новая сессия: {app.session.id}")
+        app.ui.print(app.ui.tr("new_session", id=app.session.id))
         return CommandResult(history=app.agent.build_history())
 
 
@@ -70,25 +71,19 @@ class CompactCommand(Command):
 
     def execute(self, app, history, args):
         ui = app.ui
-        ui.print("  🗜  суммаризирую диалог…")
+        ui.print(ui.tr("compact_started"))
         try:
             summary = app.llm.complete(
-                [{
-                    "role": "system",
-                    "content": (
-                        "Сделай краткую сводку диалога для продолжения работы: факты, имена функций/файлов, "
-                        "решения, открытые вопросы. 800 слов максимум. На русском."
-                    ),
-                }] + history[1:],
+                [{"role": "system", "content": ui.tr("compact_system")}] + history[1:],
                 max_tokens=900,
                 temperature=0.3,
             )
         except Exception as e:
-            ui.print(f"  ❌ не вышло: {app.masker.mask(str(e))[:200]}")
+            ui.print(ui.tr("compact_failed", error=app.masker.mask(str(e))[:200]))
             return CommandResult()
-        new_history = [history[0], {"role": "user", "content": f"🗜 Сводка предыдущего диалога:\n\n{summary}"}]
-        app.session.log_event("compact", f"{len(history)} → 2 сообщения")
-        ui.print("  ✅ контекст сжат (сводка вместо полной истории)")
+        new_history = [history[0], {"role": "user", "content": ui.tr("compact_summary", summary=summary)}]
+        app.session.log_event("compact", f"{len(history)} → 2 messages")
+        ui.print(ui.tr("compact_done"))
         return CommandResult(history=new_history)
 
 
@@ -99,14 +94,14 @@ class ExportCommand(Command):
         target_name = args.strip() or f"giga_session_{app.session.id}.md"
         target = app.guard.resolve(target_name)
         if target is None:
-            app.ui.print("❌ путь вне рабочей папки")
+            app.ui.print(app.ui.tr("export_outside"))
             return CommandResult()
         if app.guard.is_protected(target_name):
-            app.ui.print(f"❌ защищённый файл {target_name}: экспорт в него запрещён")
+            app.ui.print(app.ui.tr("export_protected", path=target_name))
             return CommandResult()
         try:
             count = app.session.export_markdown(target)
-            app.ui.print(f"✅ экспорт: {target} ({count} строк)")
+            app.ui.print(app.ui.tr("export_done", target=target, count=count))
         except Exception as e:
             app.ui.print(f"❌ {e}")
         return CommandResult()
@@ -116,24 +111,25 @@ class ImportCommand(Command):
     name = "/import"
 
     def execute(self, app, history, args):
+        ui = app.ui
         path = args.strip()
         if not path:
-            app.ui.print("использование: /import <файл.md|файл.json>")
+            ui.print(ui.tr("import_usage"))
             return CommandResult()
         target = app.guard.resolve(path)
         if target is None or not target.exists() or not target.is_file():
-            app.ui.print(f"❌ файл не найден (или вне рабочей папки): {path}")
+            ui.print(ui.tr("import_not_found", path=path))
             return CommandResult()
         try:
             messages = parse_dialog_file(target)
         except Exception as e:
-            app.ui.print(f"❌ не разобрал файл: {e}")
+            ui.print(ui.tr("import_parse_error", error=e))
             return CommandResult()
         if not messages:
-            app.ui.print("⚠️ в файле не нашёл реплик диалога")
+            ui.print(ui.tr("import_empty"))
             return CommandResult()
-        app.session.log_event("import", f"{path}: {len(messages)} сообщений")
-        app.ui.print(f"✅ импортировано сообщений: {len(messages)} из {path}")
+        app.session.log_event("import", f"{path}: {len(messages)} messages")
+        ui.print(ui.tr("import_done", count=len(messages), path=path))
         return CommandResult(history=history + messages)
 
 
@@ -145,7 +141,7 @@ class ConfigCommand(Command):
         if config_file.exists():
             app.ui.print(config_file.read_text(encoding="utf-8"))
         else:
-            app.ui.print("конфиг не создан — дефолты (создаётся при первом /model или /mode)")
+            app.ui.print(app.ui.tr("config_missing"))
         return CommandResult()
 
 
@@ -161,17 +157,14 @@ class UpdateCommand(Command):
         ui = app.ui
         latest = self.checker.latest_version()
         if latest is None:
-            ui.print(
-                f"установлена версия {VERSION}. Не удалось проверить PyPI "
-                f"(пакет {PACKAGE_NAME} мог ещё не опубликоваться)."
-            )
-            ui.print("Обновление из исходников: git pull в папке проекта · после публикации: pip install -U giga-cli")
+            ui.print(ui.tr("update_failed", version=VERSION, package=PACKAGE_NAME))
+            ui.print(ui.tr("update_hint"))
             return CommandResult()
         if not is_newer(latest, VERSION):
-            ui.print(f"✅ установлена последняя версия: {VERSION}")
+            ui.print(ui.tr("update_latest", version=VERSION))
             return CommandResult()
-        ui.print(f"Доступно обновление: {VERSION} → {latest}")
-        if ui.confirm("  установить через pip install -U giga-cli?", default=False):
+        ui.print(ui.tr("update_available", current=VERSION, latest=latest))
+        if ui.confirm(ui.tr("update_confirm"), default=False):
             app.run_shell("pip install -U giga-cli")
         return CommandResult()
 
@@ -188,7 +181,7 @@ class BugCommand(Command):
                 src = app.session.dir() / fname
                 if src.exists():
                     shutil.copy(src, report / fname)
-            app.ui.print(f"✅ баг-репорт: {report} (приложи к issue)")
+            app.ui.print(app.ui.tr("bug_done", report=report))
         except Exception as e:
             app.ui.print(f"❌ {e}")
         return CommandResult()
@@ -201,7 +194,7 @@ class FeedbackCommand(Command):
         try:
             with (app.store.config_dir / "feedback.log").open("a", encoding="utf-8") as f:
                 f.write(f"{datetime.now().isoformat()} {app.masker.mask(args)}\n")
-            app.ui.print("✅ фидбек сохранён в ~/.giga/feedback.log")
+            app.ui.print(app.ui.tr("feedback_done"))
         except Exception as e:
             app.ui.print(f"❌ {e}")
         return CommandResult()
@@ -211,7 +204,7 @@ class ApplyCommand(Command):
     name = "/apply"
 
     def execute(self, app, history, args):
-        app.ui.print("✅ правки применяются сразу при подтверждении; /apply не нужен")
+        app.ui.print(app.ui.tr("apply_note"))
         return CommandResult()
 
 
@@ -223,22 +216,37 @@ class ThemeCommand(Command):
     def execute(self, app, history, args):
         value = args.strip().lower()
         ui = app.ui
-        if not value or value == "list":
-            rows = [
-                (name, spec.description, "← текущая" if name == app.config.theme else "")
-                for name, spec in THEMES.items()
+        if not value:
+            current = app.config.theme
+            mark = ui.tr("current_mark")
+            options = [
+                Choice(name, f"{name} — {ui.tr('theme_desc_' + name)}{mark if name == current else ''}")
+                for name in THEMES
             ]
-            ui.console.print(ui.table("Темы TUI", ["Имя", "Описание", "Выбор"], rows))
-            ui.print("использование: /theme auto|dark|light")
+            selected = ui.select(ui.tr("choose_theme"), options, default=current)
+            if selected is None:
+                return CommandResult()
+            value = selected
+        elif value == "list":
+            rows = [
+                (name, ui.tr("theme_desc_" + name), ui.tr("current_mark").strip() if name == app.config.theme else "")
+                for name in THEMES
+            ]
+            ui.console.print(ui.table(
+                ui.tr("theme_list_title"),
+                [ui.tr("theme_col_name"), ui.tr("theme_col_desc"), ui.tr("theme_col_choice")],
+                rows,
+            ))
+            ui.print(ui.tr("theme_usage"))
             return CommandResult()
         if value not in THEMES:
-            ui.print("❌ неизвестная тема. Доступно: " + ", ".join(THEMES))
+            ui.print(ui.tr("theme_unknown", names=", ".join(THEMES)))
             return CommandResult()
         app.config.theme = value
         app.store.save(app.config)
         ui.apply_theme(value)
         app.session.log_event("theme", value)
-        ui.print(f"✅ тема: {value}")
+        ui.print(ui.tr("theme_set", value=value))
         return CommandResult()
 
 
@@ -248,10 +256,7 @@ class FontCommand(Command):
     name = "/font"
 
     def execute(self, app, history, args):
-        app.ui.print(
-            "Шрифт и его размер задаются настройками терминала "
-            "(например, Windows Terminal: Параметры → Профили → Шрифт). CLI не может менять шрифт консоли."
-        )
+        app.ui.print(app.ui.tr("font_note"))
         return CommandResult()
 
 
@@ -261,9 +266,15 @@ class KeybindingsCommand(Command):
     name = "/keybindings"
 
     def execute(self, app, history, args):
-        app.ui.console.print(app.ui.table("Горячие клавиши", ["Клавиша", "Действие"], list(KEYBINDINGS)))
+        ui = app.ui
+        rows = [(key, ui.tr(action_key)) for key, action_key in KEYBINDINGS]
+        ui.console.print(ui.table(
+            ui.tr("keybindings_title"),
+            [ui.tr("keybindings_col_key"), ui.tr("keybindings_col_action")],
+            rows,
+        ))
         if args.strip().lower() == "edit":
-            app.ui.print("Переназначение клавиш пока встроенное; файл кастома появится позже.")
+            ui.print(ui.tr("keybindings_edit_note"))
         return CommandResult()
 
 
@@ -271,14 +282,27 @@ class LangCommand(Command):
     name = "/lang"
 
     def execute(self, app, history, args):
-        lang = args.strip().lower()
-        if lang not in ("ru", "en"):
-            app.ui.print(f"текущий язык: {app.config.lang}  ·  /lang ru|en")
+        ui = app.ui
+        value = args.strip().lower()
+        if not value:
+            current = app.config.lang
+            mark = ui.tr("current_mark")
+            options = [
+                Choice("ru", ui.tr("lang_ru_label") + (mark if current == "ru" else "")),
+                Choice("en", ui.tr("lang_en_label") + (mark if current == "en" else "")),
+            ]
+            selected = ui.select(ui.tr("choose_language"), options, default=current)
+            if selected is None:
+                return CommandResult()
+            value = selected
+        elif value not in ("ru", "en"):
+            ui.print(ui.tr("lang_usage"))
             return CommandResult()
-        app.config.lang = lang
+        app.config.lang = value
         app.store.save(app.config)
+        ui.set_language(value)
         app.agent.refresh_system_prompt(history)
-        app.ui.print(f"✅ язык: {lang}")
+        ui.print(ui.tr("lang_set", lang=value))
         return CommandResult()
 
 
@@ -286,24 +310,33 @@ class ModelCommand(Command):
     name = "/model"
 
     def execute(self, app, history, args):
-        value = args.strip()
         ui = app.ui
+        value = args.strip()
         if not value:
-            ui.print(f"текущая модель: [bold]{app.config.model}[/]")
-            return CommandResult()
+            current = app.config.model
+            mark = ui.tr("current_mark")
+            options = [Choice(name, name + (mark if name == current else "")) for name in KNOWN_MODELS]
+            selected = ui.select(ui.tr("choose_model"), options, default=current)
+            if selected is None:
+                return CommandResult()
+            value = selected
         if value == "list":
             rows = [
-                (name, "✅" if info["vision"] else "—", info["desc"] + ("  ← текущая" if name == app.config.model else ""))
+                (name, "✅" if info["vision"] else "—", info["desc"] + (ui.tr("current_mark") if name == app.config.model else ""))
                 for name, info in KNOWN_MODELS.items()
             ]
-            ui.console.print(ui.table("Модели", ["Имя", "Vision", "Примечание"], rows))
+            ui.console.print(ui.table(
+                ui.tr("model_list_title"),
+                [ui.tr("model_col_name"), ui.tr("model_col_vision"), ui.tr("model_col_note")],
+                rows,
+            ))
             return CommandResult()
         if value not in KNOWN_MODELS:
-            ui.print("❌ неизвестная модель. /model list — что доступно. (Можно вписать любую строку — сохраню.)")
+            ui.print(ui.tr("model_unknown"))
         app.config.model = value
         app.llm.model = value
         app.store.save(app.config)
-        ui.print(f"✅ модель: {value}")
+        ui.print(ui.tr("model_set", value=value))
         return CommandResult()
 
 
@@ -315,32 +348,45 @@ class ModeCommand(Command):
         config = app.config
         ui = app.ui
         if not value:
-            ui.print(f"режим: [bold]{config.mode}[/]  план: {'вкл' if config.plan_mode else 'выкл'}  язык: {config.lang}")
+            current = config.mode
+            mark = ui.tr("current_mark")
+            options = [
+                Choice(mode, f"{mode} — {ui.tr('mode_desc_' + mode)}{mark if mode == current else ''}")
+                for mode in ("ask", "full-auto", "read-only")
+            ]
+            selected = ui.select(ui.tr("choose_mode"), options, default=current)
+            if selected is None:
+                return CommandResult()
+            config.mode = selected
+            app.store.save(config)
+            ui.print(ui.tr("mode_set", value=selected))
             return CommandResult()
         if value in ("ask", "full-auto", "read-only"):
             config.mode = value
             app.store.save(config)
-            ui.print(f"✅ режим: {value}")
+            ui.print(ui.tr("mode_set", value=value))
         elif value in ("plan", "plan on"):
             config.plan_mode = True
             app.session.log_event("plan", "on")
-            ui.print("✅ план включён: сначала план, выполнение после «ок»")
+            ui.print(ui.tr("mode_plan_on"))
         elif value == "plan off":
             config.plan_mode = False
             app.session.log_event("plan", "off")
-            ui.print("✅ план выключен")
+            ui.print(ui.tr("mode_plan_off"))
         elif value == "lang ru":
             config.lang = "ru"
             app.store.save(config)
+            ui.set_language("ru")
             app.agent.refresh_system_prompt(history)
-            ui.print("✅ язык: ru")
+            ui.print(ui.tr("lang_set", lang="ru"))
         elif value == "lang en":
             config.lang = "en"
             app.store.save(config)
+            ui.set_language("en")
             app.agent.refresh_system_prompt(history)
-            ui.print("✅ язык: en")
+            ui.print(ui.tr("lang_set", lang="en"))
         else:
-            ui.print("mode: ask | full-auto | read-only | plan [on/off] | lang ru|en")
+            ui.print(ui.tr("mode_usage"))
         return CommandResult()
 
 
@@ -348,16 +394,18 @@ class PlanCommand(Command):
     name = "/plan"
 
     def execute(self, app, history, args):
+        ui = app.ui
         value = args.strip().lower()
         if value in ("off", "0", "выкл"):
             app.config.plan_mode = False
         elif value in ("on", "1", "вкл", ""):
             app.config.plan_mode = True
         else:
-            app.ui.print("использование: /plan [on|off]")
+            ui.print(ui.tr("plan_usage"))
             return CommandResult()
         app.session.log_event("plan", "on" if app.config.plan_mode else "off")
-        app.ui.print(f"✅ режим планирования: {'включён' if app.config.plan_mode else 'выключен'}")
+        state = ui.tr("plan_enabled" if app.config.plan_mode else "plan_disabled")
+        ui.print(ui.tr("plan_state", state=state))
         return CommandResult()
 
 
@@ -367,7 +415,7 @@ class ReadOnlyCommand(Command):
     def execute(self, app, history, args):
         app.config.mode = "read-only"
         app.store.save(app.config)
-        app.ui.print("✅ режим: read-only")
+        app.ui.print(app.ui.tr("readonly_set"))
         return CommandResult()
 
 
@@ -377,7 +425,7 @@ class FullAutoCommand(Command):
     def execute(self, app, history, args):
         app.config.mode = "full-auto"
         app.store.save(app.config)
-        app.ui.print("✅ режим: full-auto")
+        app.ui.print(app.ui.tr("fullauto_set"))
         return CommandResult()
 
 
@@ -395,37 +443,41 @@ class PermissionsCommand(Command):
 
         if not sub or sub == "show":
             rows = [
-                ("allow (без спроса)", ", ".join(config.perm_allow) or "—"),
-                ("deny (запрещено)", ", ".join(config.perm_deny) or "—"),
-                ("ask (подтверждение)", "всё остальное (дефолт)"),
-                ("чёрный список", f"{len(BLACKLIST_RE)} паттернов — всегда запрещено"),
+                (ui.tr("perm_allow_row"), ", ".join(config.perm_allow) or "—"),
+                (ui.tr("perm_deny_row"), ", ".join(config.perm_deny) or "—"),
+                (ui.tr("perm_ask_row"), ui.tr("perm_ask_rules")),
+                (ui.tr("perm_blacklist_row"), ui.tr("perm_blacklist_rules", count=len(BLACKLIST_RE))),
             ]
-            ui.console.print(ui.table("Права на команды", ["Уровень", "Правила"], rows))
-            ui.print("изменение: /permissions allow|deny|remove <шаблон> · /permissions reset · /permissions edit")
+            ui.console.print(ui.table(
+                ui.tr("permissions_title"),
+                [ui.tr("perm_col_level"), ui.tr("perm_col_rules")],
+                rows,
+            ))
+            ui.print(ui.tr("permissions_hint"))
             return CommandResult()
 
         if sub == "edit":
-            ui.print(f"Правила хранятся в {config.config_file}")
-            ui.print("Доступно: /permissions allow <шаблон> · deny <шаблон> · remove <шаблон> · reset")
-            ui.print("Чёрный список опасных команд отключить нельзя (он в коде).")
+            ui.print(ui.tr("permissions_edit_1", file=config.config_file))
+            ui.print(ui.tr("permissions_edit_2"))
+            ui.print(ui.tr("permissions_edit_3"))
             return CommandResult()
 
         if sub in ("allow", "deny"):
             if not rest:
-                ui.print(f"укажи шаблон: /permissions {sub} <команда или шаблон>")
+                ui.print(ui.tr("permissions_need_pattern", sub=sub))
                 return CommandResult()
             if sub == "allow":
                 if rest in config.perm_deny:
                     config.perm_deny.remove(rest)
                 if rest not in config.perm_allow:
                     config.perm_allow.append(rest)
-                message = f"✅ allow: {rest}"
+                message = ui.tr("permissions_allow_set", pattern=rest)
             else:
                 if rest in config.perm_allow:
                     config.perm_allow.remove(rest)
                 if rest not in config.perm_deny:
                     config.perm_deny.append(rest)
-                message = f"✅ deny: {rest}"
+                message = ui.tr("permissions_deny_set", pattern=rest)
             app.store.save(config)
             app.session.log_event("permissions", f"{sub} {rest}")
             ui.print(message)
@@ -433,7 +485,7 @@ class PermissionsCommand(Command):
 
         if sub == "remove":
             if not rest:
-                ui.print("укажи шаблон: /permissions remove <шаблон>")
+                ui.print(ui.tr("permissions_remove_usage"))
                 return CommandResult()
             removed = False
             for bucket in (config.perm_allow, config.perm_deny):
@@ -443,9 +495,9 @@ class PermissionsCommand(Command):
             if removed:
                 app.store.save(config)
                 app.session.log_event("permissions", f"remove {rest}")
-                ui.print(f"✅ удалено правило: {rest}")
+                ui.print(ui.tr("permissions_removed", pattern=rest))
             else:
-                ui.print(f"❌ правило не найдено: {rest}")
+                ui.print(ui.tr("permissions_not_found", pattern=rest))
             return CommandResult()
 
         if sub == "reset":
@@ -453,10 +505,10 @@ class PermissionsCommand(Command):
             config.perm_deny = list(PERM_DENY_DEFAULT)
             app.store.save(config)
             app.session.log_event("permissions", "reset")
-            ui.print("✅ правила permissions сброшены к дефолтам")
+            ui.print(ui.tr("permissions_reset"))
             return CommandResult()
 
-        ui.print("использование: /permissions [allow|deny|remove <шаблон> | reset | edit]")
+        ui.print(ui.tr("permissions_usage"))
         return CommandResult()
 
 
@@ -465,25 +517,26 @@ class DoctorCommand(Command):
 
     def execute(self, app, history, args):
         ui = app.ui
+        cfg = app.config
         rows = [
-            ("версия CLI", VERSION),
+            (ui.tr("doctor_version"), VERSION),
             ("python", sys.version.split()[0]),
             ("openai / rich / dotenv", f"{_pkg_version('openai')} / {_pkg_version('rich')} / {_pkg_version('dotenv')}"),
-            ("рабочая папка", str(app.workdir)),
-            ("папка доступна для записи", "✅ да" if _writable(app.workdir) else "❌ нет"),
-            ("конфиг", str(app.config.config_file) + ("" if app.config.config_file.exists() else " (дефолты)")),
-            ("ключ GigaChat", _key_status(app)),
-            ("модель", app.config.model),
-            ("сеть до foundation-models.api.cloud.ru", _net_check(app)),
-            ("git", which("git") or "не установлен (git-фичи отключены)"),
-            ("gh (GitHub CLI)", which("gh") or "не установлен (PR/issues отключены)"),
-            ("ruff", which("ruff") or "не установлен (format/lint для .py отключены)"),
-            ("sandbox", "Windows: защита путей включена; Job Object — ⬜"),
-            ("чёрный список команд", f"{len(BLACKLIST_RE)} паттернов (всегда запрещены)"),
-            ("правила permissions", f"allow={len(app.config.perm_allow)}, deny={len(app.config.perm_deny)}"),
-            ("outbound whitelist", ", ".join(app.config.outbound_allow) or "не задан (всё разрешено)"),
+            (ui.tr("doctor_workdir"), str(app.workdir)),
+            (ui.tr("doctor_writable"), ui.tr("doctor_yes") if _writable(app.workdir) else ui.tr("doctor_no")),
+            (ui.tr("doctor_config"), str(cfg.config_file) + ("" if cfg.config_file.exists() else ui.tr("doctor_defaults"))),
+            (ui.tr("doctor_key"), _key_status(app)),
+            (ui.tr("doctor_model"), cfg.model),
+            (ui.tr("doctor_network"), _net_check(app)),
+            ("git", which("git") or ui.tr("doctor_no_git")),
+            ("gh (GitHub CLI)", which("gh") or ui.tr("doctor_no_gh")),
+            ("ruff", which("ruff") or ui.tr("doctor_no_ruff")),
+            (ui.tr("doctor_sandbox"), ui.tr("doctor_sandbox_value")),
+            (ui.tr("doctor_blacklist"), ui.tr("doctor_blacklist_rules", count=len(BLACKLIST_RE))),
+            (ui.tr("doctor_permissions"), f"allow={len(cfg.perm_allow)}, deny={len(cfg.perm_deny)}"),
+            (ui.tr("doctor_outbound"), ", ".join(cfg.outbound_allow) or ui.tr("doctor_outbound_none")),
         ]
-        t = ui.table("🩺 /doctor — диагностика", ["Проверка", "Результат"], rows)
+        t = ui.table(ui.tr("doctor_title"), [ui.tr("doctor_col_check"), ui.tr("doctor_col_result")], rows)
         t.show_header = True
         ui.console.print(t)
         return CommandResult()
@@ -509,14 +562,14 @@ def _writable(path: Path) -> bool:
 def _key_status(app) -> str:
     key = os.environ.get("GIGACHAT_API_KEY") or ""
     if len(key) > 8:
-        return "есть, " + app.masker.mask(key[:4] + "…" + key[-4:])
-    return "❌ не задан"
+        return app.ui.tr("key_present", masked=app.masker.mask(key[:4] + "…" + key[-4:]))
+    return app.ui.tr("key_missing")
 
 
 def _net_check(app) -> str:
     try:
         app.llm.complete([{"role": "user", "content": "hi"}], max_tokens=1)
-        return "✅ модель отвечает"
+        return app.ui.tr("net_ok")
     except Exception as e:
         return f"❌ {app.masker.mask(str(e))[:120]}"
 

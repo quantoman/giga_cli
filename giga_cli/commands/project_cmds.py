@@ -17,10 +17,10 @@ class PromptCommand(Command):
         ui = app.ui
         if not args.strip():
             if not names:
-                ui.print("📭 шаблонов нет: создай .giga/prompts/<имя>.md")
+                ui.print(ui.tr("prompts_none"))
                 return CommandResult()
-            ui.print("Шаблоны промптов (.giga/prompts): " + ", ".join(names))
-            ui.print("использование: /prompt <имя> [доп. текст]")
+            ui.print(ui.tr("prompts_list", names=", ".join(names)))
+            ui.print(ui.tr("prompt_usage"))
             return CommandResult()
 
         parts = args.strip().split(None, 1)
@@ -28,9 +28,9 @@ class PromptCommand(Command):
         extra = parts[1].strip() if len(parts) > 1 else ""
         text = templates.get(name)
         if text is None:
-            suffix = f" (есть: {', '.join(names)})" if names else ""
-            ui.print(f"❌ шаблон не найден: {name}{suffix}")
+            suffix = ui.tr("prompt_available", names=", ".join(names)) if names else ""
+            ui.print(ui.tr("prompt_not_found", name=name, suffix=suffix))
             return CommandResult()
         prompt = text + ("\n\n" + extra if extra else "")
-        ui.print(f"📄 шаблон: {name}")
+        ui.print(ui.tr("prompt_found", name=name))
         return CommandResult(prompt=prompt)

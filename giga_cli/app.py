@@ -39,6 +39,7 @@ class GigaApp:
         self.masker = SecretMasker()
         self.ui.masker = self.masker
         self.ui.apply_theme(config.theme)
+        self.ui.set_language(config.lang)
         self.guard = PathGuard(self.workdir, config.protected_files)
         self.policy = CommandPolicy(config)
         self.approver = Approver(config, self.ui)
@@ -111,7 +112,7 @@ class GigaApp:
         self.session.log_transcript("user", prompt)
         ans = self._ask(history)
         history.append({"role": "assistant", "content": ans})
-        self.ui.answer(ans, f"⚡ ~{len(ans) // 4} токенов", context=self._context_line(history))
+        self.ui.answer(ans, self.ui.tr("stats_simple", n=len(ans) // 4), context=self._context_line(history))
         self.session.log_transcript("assistant", ans)
 
     def _context_line(self, history: list) -> str:
@@ -119,13 +120,13 @@ class GigaApp:
         percent = min(100, round(used / limit * 100)) if limit else 0
         used_str = f"{used:,}".replace(",", " ")
         limit_str = f"{limit:,}".replace(",", " ")
-        return f"контекст: ~{used_str} / {limit_str} ток. ({percent}%)"
+        return self.ui.tr("context_line", used=used_str, limit=limit_str, percent=percent)
 
     def _handle_custom_command(self, name: str, history: list) -> bool:
         template = self.config.custom_commands.get(name)
         if not template:
             return False
-        self.ui.print(f"🔧 кастомная команда /{name} → {template}")
+            self.ui.print(self.ui.tr("custom_command", name=name, template=template))
         if template.startswith("/run "):
             self.run_shell(template[5:].strip())
         elif template.startswith(("git ", "python", "pytest", "npm", "go ")):
@@ -139,13 +140,13 @@ class GigaApp:
         plan_text = ""
         if self.config.plan_mode:
             plan_text = self.planner.make_plan(task)
-            print("📋 План:\n" + plan_text)
+            print(self.ui.tr("title_plan") + ":\n" + plan_text)
             if sys.stdin.isatty():
-                if not self.ui.confirm("Выполнять план?", default=True):
-                    print("отменено")
+                if not self.ui.confirm(self.ui.tr("plan_prompt_task"), default=True):
+                    print(self.ui.tr("cancelled_plain"))
                     return 0
             else:
-                print("(non-interactive: план принят автоматически)")
+                print(self.ui.tr("plan_auto_accepted"))
 
         history = self.agent.build_history()
         history.append(self._make_user_message((plan_text + "\n\n" if plan_text else "") + task))
@@ -185,7 +186,7 @@ class GigaApp:
                     continue
                 if self._handle_custom_command(cmd[1:], history):
                     continue
-                self.ui.print(f"❓ неизвестная команда: {cmd}   (/help — список)")
+                self.ui.print(self.ui.tr("unknown_command", cmd=cmd))
                 continue
 
             # обычный запрос к агенту
@@ -197,13 +198,13 @@ class GigaApp:
             if self.config.plan_mode:
                 plan_text = self.planner.make_plan(q)
                 self.ui.plan_panel(plan_text)
-                if not self.ui.confirm("  выполнять план?", default=True):
-                    self.ui.print("⛔ отменено")
+                if not self.ui.confirm(self.ui.tr("plan_prompt"), default=True):
+                    self.ui.print(self.ui.tr("cancelled"))
                     continue
 
             history.append(self._make_user_message((plan_text + "\n\n" if plan_text else "") + q))
             ans = self._ask(history)
             history.append({"role": "assistant", "content": ans})
-            stats = f"⚡ ~{len(ans) // 4} токенов · всего ~{self.session.tokens_est}"
+            stats = self.ui.tr("stats_full", n=len(ans) // 4, total=self.session.tokens_est)
             self.ui.answer(ans, stats, context=self._context_line(history))
             self.session.log_transcript("assistant", ans)

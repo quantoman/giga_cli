@@ -487,6 +487,112 @@ class TestInputUX(BaseCase):
         app.commands.get("/lang").execute(app, history, "ru")
         self.assertIn("Отвечай на русском", history[0]["content"])
 
+    def test_lang_en_translates_interface_immediately(self):
+        app = self.make_app(mode="ask")
+        app.run_interactive = None  # не запускаем цикл
+        self.assertEqual(app.ui.lang, "ru")
+        self.assertIn("рабочая папка", app.ui.tr("banner_workspace"))
+        app.commands.get("/lang").execute(app, app.agent.build_history(), "en")
+        self.assertEqual(app.config.lang, "en")
+        self.assertEqual(app.ui.lang, "en")
+        self.assertEqual(app.ui.tr("banner_workspace"), "working directory")
+        self.assertEqual(app.config.lang, "en")
+        app.commands.get("/help").execute(app, [], "")
+        help_output = app.ui.console.file.getvalue()
+        self.assertIn("Giga CLI — help", help_output)
+        self.assertNotIn("Справка", help_output)
+        app.commands.get("/lang").execute(app, app.agent.build_history(), "ru")
+        self.assertEqual(app.ui.lang, "ru")
+        self.assertEqual(app.ui.tr("banner_workspace"), "рабочая папка")
+
+    def test_lang_menu_uses_selector_with_arrow_choice(self):
+        from giga_cli.selector import Choice, Selector
+
+        class FakeSelector(Selector):
+            def __init__(self, picked):
+                self.picked = picked
+                self.calls = []
+
+            def select(self, prompt, options, default=None):
+                self.calls.append((prompt, list(options), default))
+                return self.picked
+
+        app = self.make_app(mode="ask")
+        selector = FakeSelector("en")
+        app.ui.selector = selector
+        history = app.agent.build_history()
+        app.commands.get("/lang").execute(app, history, "")
+        self.assertEqual(len(selector.calls), 1)
+        prompt, options, default = selector.calls[0]
+        self.assertEqual([o.value for o in options], ["ru", "en"])
+        self.assertEqual(default, "ru")
+        self.assertIn("ru", options[0].label)
+        self.assertEqual(app.config.lang, "en")
+        self.assertEqual(app.ui.lang, "en")
+        self.assertIn("Answer in English.", history[0]["content"])
+
+    def test_mode_and_theme_menus_return_selected_value(self):
+        from giga_cli.selector import Selector
+
+        class FakeSelector(Selector):
+            def __init__(self, picked):
+                self.picked = picked
+                self.calls = []
+
+            def select(self, prompt, options, default=None):
+                self.calls.append((prompt, [o.value for o in options], default))
+                return self.picked
+
+        app = self.make_app(mode="ask")
+        selector = FakeSelector("full-auto")
+        app.ui.selector = selector
+        app.commands.get("/mode").execute(app, [], "")
+        self.assertEqual(selector.calls[0][1], ["ask", "full-auto", "read-only"])
+        self.assertEqual(app.config.mode, "full-auto")
+
+        selector.picked = "dark"
+        app.commands.get("/theme").execute(app, [], "")
+        self.assertIn("dark", selector.calls[-1][1])
+        self.assertEqual(app.config.theme, "dark")
+
+    def test_approver_confirmation_uses_allow_deny_menu(self):
+        from giga_cli.selector import Selector
+
+        class FakeSelector(Selector):
+            def __init__(self, picked):
+                self.picked = picked
+                self.calls = []
+
+            def select(self, prompt, options, default=None):
+                self.calls.append((prompt, list(options), default))
+                return self.picked
+
+        app = self.make_app(mode="ask")
+        selector = FakeSelector("yes")
+        app.ui.selector = selector
+        allowed = app.approver.confirm("command", "ls -la")
+        self.assertTrue(allowed)
+        prompt, options, default = selector.calls[0]
+        self.assertEqual([o.value for o in options], ["yes", "no"])
+        self.assertTrue(options[0].label.startswith("Разрешить"))
+        self.assertEqual(options[1].label, "Отказать")
+        self.assertIn("ls -la", prompt)
+        self.assertEqual(default, "no")
+
+        selector.picked = "no"
+        self.assertFalse(app.approver.confirm("command", "rm -rf x"))
+
+        selector.picked = None
+        self.assertFalse(app.approver.confirm("command", "rm -rf x"))
+
+    def test_english_keybindings_and_doctor(self):
+        app = self.make_app(mode="ask")
+        app.commands.get("/lang").execute(app, app.agent.build_history(), "en")
+        app.commands.get("/keybindings").execute(app, [], "")
+        output = app.ui.console.file.getvalue()
+        self.assertIn("send message", output)
+        self.assertNotIn("отправить сообщение", output)
+
 
 class TestProjectLayer(BaseCase):
     def _write_hook(self, name: str, body: str) -> Path:
@@ -748,6 +854,11 @@ class TestSettingsAndStubs(BaseCase):
 
             def print(self, message):
                 self.notes.append(message)
+
+            def tr(self, key, **kwargs):
+                from giga_cli.i18n import translate
+
+                return translate("ru", key, **kwargs)
 
             def error(self, message):
                 self.errors.append(message)

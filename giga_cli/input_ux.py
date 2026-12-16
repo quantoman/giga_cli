@@ -26,16 +26,16 @@ PLAIN_PROMPT = "you ▸ "
 ANSI_PROMPT = "\x1b[1;32myou ▸ \x1b[0m"
 
 KEYBINDINGS = (
-    ("Enter", "отправить сообщение"),
-    ("Alt+Enter", "перенос строки"),
-    ("↑/↓", "история ввода"),
-    ("Ctrl+R", "поиск по истории"),
-    ("Tab", "автодополнение команд и путей"),
-    ("Ctrl+K", "очистить строку ввода"),
-    ("Ctrl+L", "перерисовать экран"),
-    ("Ctrl+C", "прервать генерацию / выйти из ввода"),
-    ("Ctrl+D", "выход (EOF)"),
-    ("Esc", "прервать ответ агента (Windows)"),
+    ("Enter", "kb_enter"),
+    ("Alt+Enter", "kb_alt_enter"),
+    ("↑/↓", "kb_history"),
+    ("Ctrl+R", "kb_search"),
+    ("Tab", "kb_tab"),
+    ("Ctrl+K", "kb_clear_line"),
+    ("Ctrl+L", "kb_redraw"),
+    ("Ctrl+C", "kb_interrupt"),
+    ("Ctrl+D", "kb_eof"),
+    ("Esc", "kb_esc"),
 )
 
 

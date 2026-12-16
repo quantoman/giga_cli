@@ -14,14 +14,14 @@ class AddCommand(Command):
         path = args.strip()
         ui = app.ui
         if not path:
-            ui.print("укажи путь: /add <файл|папка|.>")
+            ui.print(ui.tr("add_usage"))
             return CommandResult()
         target = app.guard.resolve(path)
         if target is None:
-            ui.print("❌ путь вне рабочей папки")
+            ui.print(ui.tr("path_outside"))
             return CommandResult()
         if not target.exists():
-            ui.print("❌ путь не найден")
+            ui.print(ui.tr("path_not_found"))
             return CommandResult()
         if target.is_dir():
             patterns = load_ignore_patterns(app.workdir)
@@ -46,10 +46,10 @@ class AddCommand(Command):
                 added += 1
                 total_chars += len(text)
             app.session.log_event("add", f"{path} ({added} файлов)")
-            ui.print(f"✅ в контексте файлов: {added} (~{total_chars} симв.)")
+            ui.print(ui.tr("add_dir_done", added=added, chars=total_chars))
             return CommandResult()
         if app.guard.is_protected(path):
-            ui.print(f"❌ защищённый файл {path}: добавление в контекст запрещено")
+            ui.print(ui.tr("add_protected", path=path))
             return CommandResult()
         try:
             text = read_text_auto(target)
@@ -59,7 +59,7 @@ class AddCommand(Command):
         rel = str(target.relative_to(app.workdir))
         app.session.add_context(rel, text)
         app.session.log_event("add", path)
-        ui.print(f"✅ в контексте: {rel} ({len(text)} симв.)")
+        ui.print(ui.tr("add_done", rel=rel, chars=len(text)))
         return CommandResult()
 
 
@@ -67,15 +67,16 @@ class RmCommand(Command):
     name = "/rm"
 
     def execute(self, app, history, args):
+        ui = app.ui
         path = args.strip().replace("\\", "/")
         if not path:
-            app.ui.print("укажи путь: /rm <файл>")
+            ui.print(ui.tr("rm_usage"))
             return CommandResult()
         if app.session.remove_context(path):
             app.session.log_event("rm_context", path)
-            app.ui.print(f"✅ убрано из контекста: {path}")
+            ui.print(ui.tr("rm_done", path=path))
         else:
-            app.ui.print(f"❌ {path} нет в рабочем контексте")
+            ui.print(ui.tr("rm_missing", path=path))
         return CommandResult()
 
 
@@ -83,11 +84,12 @@ class ContextCommand(Command):
     name = "/context"
 
     def execute(self, app, history, args):
+        ui = app.ui
         if not app.session.context_files:
-            app.ui.print("📭 рабочий контекст пуст (/add <файл>)")
+            ui.print(ui.tr("context_empty"))
             return CommandResult()
-        rows = [(p, f"{len(preview)} симв.") for p, preview in app.session.context_files]
-        app.ui.console.print(app.ui.table("Рабочий контекст", ["Файл", "Размер"], rows))
+        rows = [(p, ui.tr("chars_suffix", n=len(preview))) for p, preview in app.session.context_files]
+        ui.console.print(ui.table(ui.tr("context_title"), [ui.tr("context_col_file"), ui.tr("context_col_size")], rows))
         return CommandResult()
 
 
@@ -95,14 +97,15 @@ class GrepCommand(Command):
     name = "/grep"
 
     def execute(self, app, history, args):
+        ui = app.ui
         parts = args.strip().split(None, 1)
         if not parts:
-            app.ui.print("использование: /grep <шаблон> [путь]")
+            ui.print(ui.tr("grep_usage"))
             return CommandResult()
         pattern = parts[0]
         path = parts[1] if len(parts) > 1 else "."
         tool = app.tools.get("grep")
-        app.ui.print(tool.run(pattern=pattern, path=path) if tool else "❌ инструмент grep недоступен")
+        ui.print(tool.run(pattern=pattern, path=path) if tool else ui.tr("grep_unavailable"))
         return CommandResult()
 
 
@@ -115,7 +118,7 @@ class DiffCommand(Command):
             ui.print(f"[bold]diff {args.strip()}[/]\n" + app.session.text_diff(args.strip()))
             return CommandResult()
         if not app.session.snapshots:
-            ui.print("📭 изменений в сессии нет")
+            ui.print(ui.tr("diff_no_changes"))
             return CommandResult()
         for path in app.session.snapshots:
             ui.print(f"[bold]diff {path}[/]\n" + app.session.text_diff(path) + "\n")
@@ -132,20 +135,20 @@ class RevertCommand(Command):
             if len(app.session.snapshots) == 1:
                 path = next(iter(app.session.snapshots))
             else:
-                names = ", ".join(Path(p).name for p in app.session.snapshots) or "нет правок"
-                ui.print(f"укажи файл: /revert <файл>  (в сессии: {names})")
+                names = ", ".join(Path(p).name for p in app.session.snapshots) or "—"
+                ui.print(ui.tr("revert_pick_file", names=names))
                 return CommandResult()
         target = app.guard.resolve(path)
         if target is None:
-            ui.print("❌ путь вне рабочей папки")
+            ui.print(ui.tr("path_outside"))
             return CommandResult()
         prev = app.session.pop_undo(target)
         if prev is None:
-            ui.print(f"📭 по {path} нет правок для отката")
+            ui.print(ui.tr("revert_no_changes", path=path))
             return CommandResult()
         target.write_text(prev, encoding="utf-8", newline="")
         app.session.log_event("revert", path)
-        ui.print(f"✅ откачена последняя правка: {path}")
+        ui.print(ui.tr("revert_done", path=path))
         return CommandResult()
 
 
@@ -156,16 +159,16 @@ class RestoreCommand(Command):
         ui = app.ui
         target = app.guard.resolve(args.strip())
         if target is None:
-            ui.print("❌ путь вне рабочей папки")
+            ui.print(ui.tr("path_outside"))
             return CommandResult()
         before = app.session.get_before(target)
         if before is None:
-            ui.print("📭 снапшота «до» нет — нечего восстанавливать")
+            ui.print(ui.tr("restore_no_snapshot"))
             return CommandResult()
-        if not ui.confirm(f"  ⚠️  восстановить {args.strip()} к состоянию на начало сессии?", default=False):
+        if not ui.confirm(ui.tr("restore_confirm", path=args.strip()), default=False):
             return CommandResult()
         target.write_text(before, encoding="utf-8", newline="")
         app.session.restore_state(target, before)
         app.session.log_event("restore", args.strip())
-        ui.print("✅ восстановлено")
+        ui.print(ui.tr("restore_done"))
         return CommandResult()

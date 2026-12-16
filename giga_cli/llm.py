@@ -73,7 +73,7 @@ def build_llm(ui: UI, env_dir: Optional[Path] = None) -> GigaLLM:
             env_file.parent.mkdir(parents=True, exist_ok=True)
             set_key(str(env_file), "GIGACHAT_API_KEY", key)
             os.environ["GIGACHAT_API_KEY"] = key
-            ui.print(f"✅ ключ сохранён в {env_file}\n")
+            ui.print(ui.tr("key_saved", file=env_file))
         else:
             ui.error("❌ ключ не может быть пустым")
             sys.exit(1)
