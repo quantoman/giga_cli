@@ -496,7 +496,7 @@ def _writable(path: Path) -> bool:
 
 
 def _key_status(app) -> str:
-    key = os.environ.get("GIGACHAT_API_KEY") or os.environ.get("API_KEY") or ""
+    key = os.environ.get("GIGACHAT_API_KEY") or ""
     if len(key) > 8:
         return "есть, " + app.masker.mask(key[:4] + "…" + key[-4:])
     return "❌ не задан"

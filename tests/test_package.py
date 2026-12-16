@@ -641,8 +641,10 @@ class TestSettingsAndStubs(BaseCase):
             def __init__(self):
                 self.notes = []
                 self.errors = []
+                self.prompts = []
 
             def input(self, prompt):
+                self.prompts.append(prompt)
                 return "test-key-12345"
 
             def print(self, message):
@@ -652,9 +654,14 @@ class TestSettingsAndStubs(BaseCase):
                 self.errors.append(message)
 
         saved = {k: os.environ.pop(k) for k in ("GIGACHAT_API_KEY", "API_KEY") if k in os.environ}
+        # API_KEY больше не должен подхватываться как ключ GigaChat
+        os.environ["API_KEY"] = "unrelated-key-must-be-ignored"
         try:
-            llm = build_llm(FakeUI(), env_dir=env_dir)
+            ui = FakeUI()
+            llm = build_llm(ui, env_dir=env_dir)
             self.assertEqual(llm.model, "GigaChat/GigaChat-4-708B-A41")
+            self.assertEqual(len(ui.prompts), 1)
+            self.assertEqual(llm._client.api_key, "test-key-12345")
             env_file = env_dir / ".env"
             self.assertTrue(env_file.exists())
             content = env_file.read_text(encoding="utf-8")

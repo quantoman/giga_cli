@@ -82,7 +82,7 @@ giga
 
 Альтернативы:
 
-- переменная окружения `GIGACHAT_API_KEY` (или `API_KEY`);
+- переменная окружения `GIGACHAT_API_KEY`;
 - файл `.env` в папке проекта (читается в dev-режиме; он в `.gitignore`).
 
 Пример `.env` — см. [`.env.example`](.env.example).
