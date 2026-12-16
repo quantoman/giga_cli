@@ -31,6 +31,7 @@ class GigaApp:
         ui: Optional[UI] = None,
         llm: Optional[GigaLLM] = None,
         console_input: Optional[ConsoleInput] = None,
+        reset_api_key: bool = False,
     ):
         self.config = config
         self.store = store
@@ -46,7 +47,7 @@ class GigaApp:
         self.multimodal = MultimodalSupport(self.workdir, self.guard, self.config)
         self.session = Session(store.sessions_dir, self.guard, self.masker)
         self.hooks = HookManager(self.workdir, self.session)
-        self.llm = llm or build_llm(self.ui)
+        self.llm = llm or build_llm(self.ui, reset_key=reset_api_key)
         self.llm.model = config.model
         self.runner = CommandRunner(
             self.workdir, config, self.policy, self.approver, self.session, self.ui, hooks=self.hooks

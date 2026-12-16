@@ -900,6 +900,113 @@ class TestSettingsAndStubs(BaseCase):
             os.environ.pop("API_KEY", None)
             os.environ.update(saved)
 
+    def test_build_llm_reset_key_clears_old_and_prompts_new(self):
+        from giga_cli.llm import build_llm
+
+        env_dir = self.tmp / "user_giga"
+        env_dir.mkdir(parents=True, exist_ok=True)
+        env_file = env_dir / ".env"
+        env_file.write_text(
+            "OTHER_SETTING=keep-me\nGIGACHAT_API_KEY=old-key-111\nexport GIGACHAT_API_KEY=old-key-222\n",
+            encoding="utf-8",
+        )
+
+        class FakeUI:
+            def __init__(self):
+                self.notes = []
+                self.errors = []
+                self.prompts = []
+
+            def password(self, prompt):
+                self.prompts.append(prompt)
+                return "new-key-333"
+
+            def print(self, message):
+                self.notes.append(message)
+
+            def tr(self, key, **kwargs):
+                from giga_cli.i18n import translate
+
+                return translate("ru", key, **kwargs)
+
+            def error(self, message):
+                self.errors.append(message)
+
+        saved = {k: os.environ.pop(k) for k in ("GIGACHAT_API_KEY",) if k in os.environ}
+        os.environ["GIGACHAT_API_KEY"] = "old-env-key"
+        try:
+            ui = FakeUI()
+            llm = build_llm(ui, env_dir=env_dir, reset_key=True)
+            self.assertEqual(llm._client.api_key, "new-key-333")
+            self.assertEqual(os.environ.get("GIGACHAT_API_KEY"), "new-key-333")
+            content = env_file.read_text(encoding="utf-8")
+            self.assertIn("OTHER_SETTING=keep-me", content)
+            self.assertNotIn("old-key-111", content)
+            self.assertNotIn("old-key-222", content)
+            self.assertIn("new-key-333", content)
+            self.assertEqual(len(ui.prompts), 1)
+            self.assertTrue(any("удалён" in note for note in ui.notes))
+        finally:
+            os.environ.pop("GIGACHAT_API_KEY", None)
+            os.environ.update(saved)
+
+    def test_build_llm_reset_key_empty_input_exits(self):
+        from giga_cli.llm import build_llm
+
+        env_dir = self.tmp / "user_giga_empty"
+        env_dir.mkdir(parents=True, exist_ok=True)
+        (env_dir / ".env").write_text("GIGACHAT_API_KEY=old\n", encoding="utf-8")
+
+        class FakeUI:
+            def __init__(self):
+                self.errors = []
+
+            def password(self, prompt):
+                return "   "
+
+            def print(self, message):
+                pass
+
+            def tr(self, key, **kwargs):
+                from giga_cli.i18n import translate
+
+                return translate("ru", key, **kwargs)
+
+            def error(self, message):
+                self.errors.append(message)
+
+        saved = {k: os.environ.pop(k) for k in ("GIGACHAT_API_KEY",) if k in os.environ}
+        os.environ["GIGACHAT_API_KEY"] = "old-env-key"
+        try:
+            with self.assertRaises(SystemExit) as ctx:
+                build_llm(FakeUI(), env_dir=env_dir, reset_key=True)
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertNotIn("GIGACHAT_API_KEY", os.environ)
+            self.assertNotIn("old", (env_dir / ".env").read_text(encoding="utf-8"))
+        finally:
+            os.environ.pop("GIGACHAT_API_KEY", None)
+            os.environ.update(saved)
+
+    def test_cli_parser_api_flag(self):
+        from giga_cli.cli import build_parser
+
+        parser = build_parser()
+        self.assertFalse(parser.parse_args([]).api)
+        self.assertTrue(parser.parse_args(["--api"]).api)
+
+    def test_giga_app_passes_reset_api_key_to_build_llm(self):
+        from giga_cli.app import GigaApp
+
+        store = ConfigStore(self.tmp / ".giga")
+        config = store.load()
+        ui = UI(console=Console(file=io.StringIO(), force_terminal=False, color_system=None))
+        with unittest.mock.patch("giga_cli.app.build_llm", return_value=GigaLLM(FakeClient(), "m")) as mocked:
+            app = GigaApp(config=config, store=store, workdir=self.tmp, ui=ui, reset_api_key=True)
+            try:
+                mocked.assert_called_once_with(ui, reset_key=True)
+            finally:
+                app.close()
+
     def test_ui_password_hides_input(self):
         console = Console(file=io.StringIO(), force_terminal=False, color_system=None)
         ui = UI(console=console)

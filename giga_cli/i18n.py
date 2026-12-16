@@ -258,6 +258,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "unknown_command": "❓ неизвестная команда: {cmd}   (/help — список)",
         "continuing_after_tools": "  🔄 продолжаю после инструментов…\n",
         "key_saved": "✅ ключ сохранён в {file}\n",
+        "api_prompt": "Введите ваш API ключ GigaChat: ",
+        "api_reset": "♻️ старый API-ключ удалён из окружения и .env — введите новый.",
+        "key_empty": "❌ ключ не может быть пустым",
     },
     "en": {
         # Common UI
@@ -515,6 +518,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "unknown_command": "❓ unknown command: {cmd}   (/help — list)",
         "continuing_after_tools": "  🔄 continuing after tools…\n",
         "key_saved": "✅ key saved to {file}\n",
+        "api_prompt": "Enter your GigaChat API key: ",
+        "api_reset": "♻️ old API key removed from the environment and .env — enter a new one.",
+        "key_empty": "❌ the key cannot be empty",
     },
 }
 
