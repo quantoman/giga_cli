@@ -1,0 +1,9 @@
+include README.md
+include pyproject.toml
+exclude .env
+exclude .env.*
+global-exclude *.env
+global-exclude *.pyc
+global-exclude __pycache__
+prune tests
+recursive-exclude .giga *

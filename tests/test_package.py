@@ -1,0 +1,885 @@
+"""Smoke-тесты пакета giga_cli (unittest, без сети)."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import unittest.mock
+from pathlib import Path
+from types import SimpleNamespace
+
+from rich.console import Console
+
+from giga_cli.app import GigaApp
+from giga_cli.commands import build_command_registry
+from giga_cli.config import Config, ConfigStore
+from giga_cli.input_ux import (
+    HAS_PROMPT_TOOLKIT,
+    GigaCompleter,
+    InterruptWatcher,
+    PlainConsoleInput,
+    build_console_input,
+)
+from giga_cli.llm import GigaLLM
+from giga_cli.security import Approver, CommandPolicy, PathGuard, SecretMasker
+from giga_cli.ui import UI
+from giga_cli.utils import is_binary, read_text_auto
+
+
+class FakeStream:
+    def __init__(self, chunks):
+        self.chunks = chunks
+
+    def __iter__(self):
+        return iter(self.chunks)
+
+
+class FakeCompletions:
+    def __init__(self, responses=None, text="ok"):
+        self.responses = list(responses or [])
+        self.text = text
+        self.calls = []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if kwargs.get("stream"):
+            return FakeStream(self.responses.pop(0))
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.text))])
+
+
+class FakeClient:
+    def __init__(self, responses=None, text="ok"):
+        self.chat = SimpleNamespace(completions=FakeCompletions(responses, text))
+
+
+def chunk_tool_call(idx, call_id, name, args):
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(
+        content=None,
+        tool_calls=[SimpleNamespace(index=idx, id=call_id, function=SimpleNamespace(name=name, arguments=args))],
+    ))])
+
+
+def chunk_content(text):
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text, tool_calls=None))])
+
+
+class BaseCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="giga_pkg_test_")
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def make_app(self, mode="full-auto", responses=None, text="ok", console_input=None):
+        store = ConfigStore(self.tmp / ".giga")
+        config = store.load()
+        config.mode = mode
+        config.format_on_edit = False
+        config.lint_on_edit = False
+        ui = UI(
+            console=Console(file=io.StringIO(), force_terminal=False, color_system=None, width=140),
+            masker=SecretMasker(),
+        )
+        llm = GigaLLM(FakeClient(responses, text), config.model)
+        return GigaApp(
+            config=config, store=store, workdir=self.tmp, ui=ui, llm=llm, console_input=console_input
+        )
+
+
+class TestConfigAndSecurity(BaseCase):
+    def test_config_roundtrip(self):
+        store = ConfigStore(self.tmp / ".giga")
+        cfg = store.load()
+        self.assertEqual(cfg.mode, "ask")
+        self.assertEqual(cfg.lang, "ru")
+        self.assertIn(".env", cfg.protected_files)
+        cfg.model = "GigaChat/GigaChat-2"
+        cfg.mode = "full-auto"
+        cfg.custom_commands = {"deploy": "echo hi"}
+        store.save(cfg)
+
+        reloaded = store.load()
+        self.assertEqual(reloaded.model, "GigaChat/GigaChat-2")
+        self.assertEqual(reloaded.mode, "full-auto")
+        self.assertEqual(reloaded.custom_commands, {"deploy": "echo hi"})
+        self.assertTrue(store.config_file.exists())
+
+    def test_path_guard(self):
+        guard = PathGuard(self.tmp, [".env", "LICENSE", "migrations/"])
+        self.assertIsNotNone(guard.resolve("a.txt"))
+        self.assertIsNone(guard.resolve("../outside.txt"))
+        self.assertTrue(guard.is_protected(".env"))
+        self.assertTrue(guard.is_protected("LICENSE"))
+        self.assertTrue(guard.is_protected("migrations/0001.py"))
+        self.assertFalse(guard.is_protected("main.py"))
+
+    def test_command_policy(self):
+        cfg = Config(mode="ask")
+        policy = CommandPolicy(cfg)
+        self.assertEqual(policy.level("ls"), "allow")
+        self.assertEqual(policy.level("ls -la"), "allow")
+        self.assertEqual(policy.level("lsof"), "ask")
+        self.assertEqual(policy.level("rm -rf /"), "deny")
+        self.assertEqual(policy.level("rd /s /q C:\\"), "deny")
+        self.assertEqual(policy.level("del /f /q x.txt"), "deny")
+        self.assertEqual(policy.level("pip install x"), "ask")
+        self.assertEqual(policy.level("git status"), "allow")
+
+    def test_secret_masker(self):
+        os.environ["GIGACHAT_API_KEY"] = "super-secret-key-123"
+        try:
+            masker = SecretMasker()
+            self.assertNotIn("super-secret-key-123", masker.mask("ключ: super-secret-key-123"))
+            self.assertIn("***", masker.mask("ключ: super-secret-key-123"))
+        finally:
+            del os.environ["GIGACHAT_API_KEY"]
+
+    def test_read_text_auto_and_binary(self):
+        (self.tmp / "cp1251.txt").write_bytes("Привет, мир!".encode("cp1251"))
+        self.assertEqual(read_text_auto(self.tmp / "cp1251.txt"), "Привет, мир!")
+        (self.tmp / "u16.txt").write_bytes("Привет".encode("utf-16"))
+        self.assertEqual(read_text_auto(self.tmp / "u16.txt"), "Привет")
+        (self.tmp / "bin.dat").write_bytes(b"\x00\x01\x02")
+        self.assertTrue(is_binary(self.tmp / "bin.dat"))
+
+
+class TestToolsAndCommands(BaseCase):
+    def test_file_tools_and_undo(self):
+        app = self.make_app()
+        tools = app.tools
+        masker = app.masker
+
+        r = tools.execute("write_file", {"path": "sub/a.txt", "content": "hello\nworld\n"}, masker)
+        self.assertTrue(r.startswith("✅"), r)
+        r = tools.execute("patch_file", {"path": "sub/a.txt", "old": "world", "new": "giga"}, masker)
+        self.assertTrue(r.startswith("✅"), r)
+        self.assertEqual((self.tmp / "sub" / "a.txt").read_bytes(), "hello\ngiga\n".encode("utf-8"))
+
+        r = tools.execute("read_file", {"path": "sub/a.txt"}, masker)
+        self.assertIn("hello", r)
+        r = tools.execute("list_dir", {"path": "sub"}, masker)
+        self.assertIn("a.txt", r)
+
+        # protected files
+        r = tools.execute("write_file", {"path": ".env", "content": "X=1"}, masker)
+        self.assertIn("запрещена", r)
+        r = tools.execute("write_file", {"path": "LICENSE", "content": "x"}, masker)
+        self.assertIn("запрещена", r)
+
+        # diff until changes exist
+        diff = app.session.text_diff("sub/a.txt")
+        self.assertIn("hello", diff)
+
+        # revert last edit then restore to session start
+        app.commands.get("/revert").execute(app, [], "sub/a.txt")
+        self.assertEqual((self.tmp / "sub" / "a.txt").read_text(encoding="utf-8"), "hello\nworld\n")
+        app.commands.get("/revert").execute(app, [], "sub/a.txt")
+        self.assertEqual((self.tmp / "sub" / "a.txt").read_text(encoding="utf-8"), "")
+        app.ui.confirm = lambda *a, **k: True
+        app.commands.get("/restore").execute(app, [], "sub/a.txt")
+        self.assertEqual((self.tmp / "sub" / "a.txt").read_text(encoding="utf-8"), "")
+
+    def test_read_only_mode(self):
+        app = self.make_app(mode="read-only")
+        r = app.tools.execute("write_file", {"path": "x.txt", "content": "1"}, app.masker)
+        self.assertIn("read-only", r)
+        r = app.runner.run("ls")
+        self.assertNotIn("запрещено", r)
+
+    def test_grep_and_ignore(self):
+        app = self.make_app()
+        (self.tmp / ".gigaignore").write_text("ignored/\n", encoding="utf-8")
+        (self.tmp / "ignored").mkdir()
+        (self.tmp / "ignored" / "x.py").write_text("needle = 1\n", encoding="utf-8")
+        (self.tmp / "code.py").write_text("needle = 2\nother = 3\n", encoding="utf-8")
+        result = app.tools.execute("grep", {"pattern": "needle"}, app.masker)
+        self.assertIn("code.py", result)
+        self.assertNotIn("ignored", result)
+
+        app.commands.get("/add").execute(app, [], ".")
+        files = [p for p, _ in app.session.context_files]
+        self.assertIn("code.py", files)
+        self.assertFalse(any("ignored" in p for p in files))
+        self.assertFalse(any(p.endswith(".env") for p in files))
+
+        app.commands.get("/rm").execute(app, [], "code.py")
+        self.assertNotIn("code.py", [p for p, _ in app.session.context_files])
+        app.commands.get("/context").execute(app, [], "")
+
+    def test_agent_tool_calls(self):
+        fake = FakeClient([
+            [
+                chunk_tool_call(0, "call_a", "list_dir", json.dumps({"path": "."})),
+                chunk_tool_call(1, "call_b", "write_file", json.dumps({"path": "out.txt", "content": "hi"})),
+            ],
+            [chunk_content("Готово")],
+        ])
+        app = self.make_app()
+        app.llm = GigaLLM(fake, "test-model")
+        app.agent.llm = app.llm
+
+        history = app.agent.build_history()
+        history.append({"role": "user", "content": "посмотри"})
+        ans = app.agent.ask(history)
+        self.assertEqual(ans, "Готово")
+        assistant_msgs = [m for m in history if m.get("role") == "assistant"]
+        tool_msgs = [m for m in history if m.get("role") == "tool"]
+        self.assertEqual(len(assistant_msgs), 1)
+        self.assertEqual([tc["id"] for tc in assistant_msgs[0]["tool_calls"]], ["call_a", "call_b"])
+        self.assertEqual([m["tool_call_id"] for m in tool_msgs], ["call_a", "call_b"])
+        self.assertTrue((self.tmp / "out.txt").exists())
+        self.assertEqual(len(fake.chat.completions.calls), 2)
+
+    def test_slash_commands_basic(self):
+        app = self.make_app()
+        reg = app.commands
+        self.assertIsNotNone(reg.get("/help"))
+        self.assertIsNotNone(reg.get("/exit"))
+        self.assertIsNotNone(reg.get("/quit"))
+        self.assertIsNotNone(reg.get("/doctor"))
+        self.assertTrue(reg.get("/exit").execute(app, [], "").should_exit)
+
+        # /lang
+        reg.get("/lang").execute(app, [], "en")
+        self.assertEqual(app.config.lang, "en")
+        reg.get("/lang").execute(app, [], "ru")
+        self.assertEqual(app.config.lang, "ru")
+
+        # /mode and /plan
+        reg.get("/mode").execute(app, [], "read-only")
+        self.assertEqual(app.config.mode, "read-only")
+        reg.get("/mode").execute(app, [], "ask")
+        self.assertEqual(app.config.mode, "ask")
+        reg.get("/plan").execute(app, [], "on")
+        self.assertTrue(app.config.plan_mode)
+        reg.get("/plan").execute(app, [], "off")
+        self.assertFalse(app.config.plan_mode)
+        reg.get("/read-only").execute(app, [], "")
+        self.assertEqual(app.config.mode, "read-only")
+        reg.get("/full-auto").execute(app, [], "")
+        self.assertEqual(app.config.mode, "full-auto")
+
+        # /model
+        reg.get("/model").execute(app, [], "GigaChat/GigaChat-2")
+        self.assertEqual(app.config.model, "GigaChat/GigaChat-2")
+        reg.get("/model").execute(app, [], "list")
+
+        # /help, /context, /permissions, /config, /session
+        reg.get("/help").execute(app, [], "")
+        reg.get("/context").execute(app, [], "")
+        reg.get("/permissions").execute(app, [], "")
+        reg.get("/config").execute(app, [], "")
+        reg.get("/session").execute(app, [], "")
+        reg.get("/session").execute(app, [], "list")
+
+        # /clear, /reset, /new, /exit
+        history = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+        res = reg.get("/clear").execute(app, history, "")
+        self.assertEqual(len(res.history), 1)
+        res = reg.get("/reset").execute(app, history, "")
+        self.assertEqual(app.session.tokens_est, 0)
+        old_id = app.session.id
+        res = reg.get("/new").execute(app, history, "")
+        self.assertNotEqual(app.session.id, old_id)
+
+    def test_import_export_roundtrip(self):
+        app = self.make_app()
+        app.session.log_transcript("user", "привет")
+        app.session.log_transcript("assistant", "здравствуйте")
+        app.commands.get("/export").execute(app, [], "dial.md")
+        self.assertTrue((self.tmp / "dial.md").exists())
+
+        history = app.agent.build_history()
+        res = app.commands.get("/import").execute(app, history, "dial.md")
+        self.assertEqual(len(res.history), 3)
+        self.assertEqual(res.history[1]["role"], "user")
+        self.assertEqual(res.history[2]["role"], "assistant")
+
+    def test_one_shot_task(self):
+        app = self.make_app(responses=[[chunk_content("Готово")]])
+        code = app.run_task("привет")
+        self.assertEqual(code, 0)
+
+    def test_registry_names(self):
+        names = set(build_command_registry().names())
+        for required in ("/help", "/mode", "/plan", "/add", "/rm", "/grep", "/diff", "/revert",
+                         "/restore", "/run", "/test", "/lint", "/fmt", "/git", "/github", "/jobs",
+                         "/kill", "/session", "/doctor", "/compact", "/export", "/import", "/new",
+                         "/prompt", "/prompts"):
+            self.assertIn(required, names)
+
+
+class FakeConsoleInput:
+    def __init__(self, lines):
+        self._lines = list(lines)
+        self.prompts = []
+
+    def read(self, prompt="you ▸ "):
+        self.prompts.append(prompt)
+        if not self._lines:
+            raise EOFError
+        return self._lines.pop(0)
+
+
+class TestInputUX(BaseCase):
+    def test_completer_commands_and_paths(self):
+        if not HAS_PROMPT_TOOLKIT:
+            self.skipTest("prompt_toolkit не установлен")
+        from prompt_toolkit.completion import CompleteEvent
+        from prompt_toolkit.document import Document
+
+        (self.tmp / "code.py").write_text("x", encoding="utf-8")
+        (self.tmp / "sub").mkdir()
+        (self.tmp / "sub" / "inner.txt").write_text("x", encoding="utf-8")
+        completer = GigaCompleter(self.tmp, lambda: ["/help", "/add", "/exit"])
+
+        def complete(text):
+            document = Document(text, len(text))
+            return [c.text for c in completer.get_completions(document, CompleteEvent())]
+
+        self.assertIn("/help", complete("/he"))
+        self.assertIn("/add", complete("/"))
+        self.assertIn("code.py", complete("/add co"))
+        self.assertIn("sub/", complete("/add su"))
+        self.assertIn("inner.txt", complete("/add sub/in"))
+        self.assertNotIn("/exit", complete("/he"))
+
+    def test_build_console_input(self):
+        ui = UI(console=Console(file=io.StringIO(), force_terminal=False, color_system=None))
+        console_input = build_console_input(
+            self.tmp, self.tmp / ".giga" / "history.txt", lambda: ["/help"], ui
+        )
+        self.assertTrue(hasattr(console_input, "read"))
+        self.assertIsInstance(console_input, PlainConsoleInput)  # тесты идут без TTY
+
+    def test_key_bindings_build(self):
+        if not HAS_PROMPT_TOOLKIT:
+            self.skipTest("prompt_toolkit не установлен")
+        from giga_cli.input_ux import build_key_bindings
+
+        kb = build_key_bindings()
+        self.assertIsNotNone(kb)
+
+    def test_fallback_without_tty(self):
+        # в тестовой среде stdin не TTY → должен использоваться безопасный fallback
+        ui = UI(console=Console(file=io.StringIO(), force_terminal=False, color_system=None))
+        console_input = build_console_input(
+            self.tmp, self.tmp / ".giga" / "history.txt", lambda: ["/help"], ui
+        )
+        self.assertIsInstance(console_input, PlainConsoleInput)
+
+    def test_interrupt_watcher(self):
+        with InterruptWatcher() as watcher:
+            self.assertFalse(watcher.cancelled.is_set())
+
+    def test_agent_cancel_event(self):
+        app = self.make_app(responses=[[chunk_content("текст")]])
+        history = app.agent.build_history() + [{"role": "user", "content": "hi"}]
+        event = threading.Event()
+        event.set()
+        ans = app.agent.ask(history, cancel_event=event)
+        self.assertTrue(ans.startswith("⏹"), ans)
+
+    def test_interactive_loop_with_input(self):
+        fake_input = FakeConsoleInput(["/mode", "/exit"])
+        app = self.make_app(mode="ask", console_input=fake_input)
+        app.run_interactive()
+        self.assertEqual(app.config.mode, "ask")
+        self.assertEqual(len(fake_input.prompts), 2)
+
+
+class TestProjectLayer(BaseCase):
+    def _write_hook(self, name: str, body: str) -> Path:
+        hooks_dir = self.tmp / ".giga" / "hooks"
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+        path = hooks_dir / name
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def test_local_config_merge(self):
+        global_store = ConfigStore(self.tmp / "home" / ".giga")
+        cfg = global_store.load()
+        cfg.model = "GigaChat/GigaChat-2"
+        cfg.lang = "en"
+        cfg.perm_allow = ["ls"]
+        cfg.custom_commands = {"global": "скажи привет"}
+        global_store.save(cfg)
+
+        project = self.tmp / "proj"
+        (project / ".giga").mkdir(parents=True)
+        (project / ".giga" / "config.toml").write_text(
+            'mode = "full-auto"\nmodel = "GigaChat/GigaChat-Pro"\n\n[commands]\n"local" = "сделай х"\n',
+            encoding="utf-8",
+        )
+        merged = global_store.load(workdir=project)
+        self.assertEqual(merged.mode, "full-auto")
+        self.assertEqual(merged.model, "GigaChat/GigaChat-Pro")
+        self.assertEqual(merged.lang, "en")
+        self.assertEqual(merged.perm_allow, ["ls"])
+        self.assertIn("local", merged.custom_commands)
+        self.assertIn("global", merged.custom_commands)
+
+    def test_rules_in_system_prompt(self):
+        app = self.make_app()
+        (self.tmp / "GIGA.md").write_text("Правило GIGA", encoding="utf-8")
+        rules_dir = self.tmp / ".giga" / "rules"
+        rules_dir.mkdir(parents=True, exist_ok=True)
+        (rules_dir / "style.md").write_text("Правило стиля проекта", encoding="utf-8")
+        prompt = app.agent.system_prompt()
+        self.assertIn("Правило GIGA", prompt)
+        self.assertIn("Правило стиля проекта", prompt)
+
+    def test_prompt_templates_command(self):
+        app = self.make_app()
+        prompts_dir = self.tmp / ".giga" / "prompts"
+        prompts_dir.mkdir(parents=True, exist_ok=True)
+        (prompts_dir / "greet.md").write_text("Приветствуй пользователя", encoding="utf-8")
+
+        self.assertIs(app.commands.get("/prompts"), app.commands.get("/prompt"))
+        command = app.commands.get("/prompt")
+        res = command.execute(app, [], "")
+        self.assertIsNone(res.prompt)
+        res = command.execute(app, [], "greet")
+        self.assertEqual(res.prompt, "Приветствуй пользователя")
+        res = command.execute(app, [], "greet срочно")
+        self.assertTrue(res.prompt and res.prompt.endswith("срочно"))
+        res = command.execute(app, [], "missing")
+        self.assertIsNone(res.prompt)
+
+    def test_prompt_template_sent_to_agent(self):
+        app = self.make_app(responses=[[chunk_content("Ответ")]])
+        prompts_dir = self.tmp / ".giga" / "prompts"
+        prompts_dir.mkdir(parents=True, exist_ok=True)
+        (prompts_dir / "greet.md").write_text("Поздоровайся", encoding="utf-8")
+        app.console_input = FakeConsoleInput(["/prompt greet", "/exit"])
+        app.run_interactive()
+        calls = app.llm._client.chat.completions.calls
+        self.assertEqual(len(calls), 1)
+        user_msgs = [m for m in calls[0]["messages"] if m["role"] == "user"]
+        self.assertIn("Поздоровайся", user_msgs[-1]["content"])
+
+    def test_commit_template(self):
+        from giga_cli.commands import dev_cmds
+
+        app = self.make_app()
+        project_giga = self.tmp / ".giga"
+        project_giga.mkdir(parents=True, exist_ok=True)
+        (project_giga / "commit_template.txt").write_text(
+            "# комментарий\nfeat: {session_id}\n", encoding="utf-8"
+        )
+        sent = []
+        app.run_shell = lambda cmd: sent.append(cmd)
+        original_which = dev_cmds.which
+        dev_cmds.which = lambda name: "git" if name == "git" else original_which(name)
+        try:
+            app.commands.get("/git").execute(app, [], "commit")
+        finally:
+            dev_cmds.which = original_which
+        self.assertEqual(sent, [f'git commit -m "feat: {app.session.id}"'])
+
+    def test_hook_before_edit_deny_and_after_edit_message(self):
+        app = self.make_app()
+        self._write_hook(
+            "before_edit.py",
+            "import sys, json\n"
+            "data = json.load(sys.stdin)\n"
+            "print(json.dumps({'decision': 'deny', 'reason': 'нельзя править'}))\n",
+        )
+        result = app.tools.execute("write_file", {"path": "blocked.txt", "content": "x"}, app.masker)
+        self.assertIn("⛔ запрещено хуком before_edit", result)
+        self.assertIn("нельзя править", result)
+        self.assertFalse((self.tmp / "blocked.txt").exists())
+
+        (self.tmp / ".giga" / "hooks" / "before_edit.py").unlink()
+        self._write_hook(
+            "after_edit_notify.py",
+            "import json\nprint(json.dumps({'decision': 'allow', 'reason': 'после правки'}))\n",
+        )
+        result = app.tools.execute("write_file", {"path": "allowed.txt", "content": "ok"}, app.masker)
+        self.assertIn("✅ файл записан", result)
+        self.assertIn("🔔 после правки", result)
+        self.assertTrue((self.tmp / "allowed.txt").exists())
+        events = (app.session.dir() / "events.jsonl").read_text(encoding="utf-8")
+        self.assertIn('"hook"', events)
+
+    def test_hook_before_command_deny(self):
+        app = self.make_app()
+        self._write_hook(
+            "before_command.py",
+            "import json\nprint(json.dumps({'allow': False, 'reason': 'нельзя команду'}))\n",
+        )
+        result = app.runner.run("echo hi")
+        self.assertIn("⛔ запрещено хуком before_command", result)
+        self.assertIn("нельзя команду", result)
+
+    def test_hook_after_command_and_on_error(self):
+        import sys as _sys
+
+        app = self.make_app()
+        self._write_hook(
+            "after_command.py",
+            "import sys, json, pathlib\n"
+            "data = json.load(sys.stdin)\n"
+            "pathlib.Path(data['workdir'], 'after_marker.json').write_text("
+            "json.dumps(data, ensure_ascii=False), encoding='utf-8')\n"
+            "print(json.dumps({'decision': 'allow'}))\n",
+        )
+        self._write_hook(
+            "on_error.py",
+            "import sys, json, pathlib\n"
+            "data = json.load(sys.stdin)\n"
+            "pathlib.Path(data['workdir'], 'on_error_marker.json').write_text("
+            "json.dumps(data, ensure_ascii=False), encoding='utf-8')\n"
+            "print(json.dumps({'decision': 'allow'}))\n",
+        )
+        command = f'"{_sys.executable}" -c "import sys; sys.exit(3)"'
+        result = app.runner.run(command)
+        self.assertIn("exit code: 3", result)
+        after_marker = self.tmp / "after_marker.json"
+        error_marker = self.tmp / "on_error_marker.json"
+        self.assertTrue(after_marker.exists())
+        self.assertTrue(error_marker.exists())
+        error_payload = json.loads(error_marker.read_text(encoding="utf-8"))
+        self.assertEqual(error_payload["event"], "on_error")
+        self.assertEqual(error_payload["rc"], 3)
+
+
+class TestSettingsAndStubs(BaseCase):
+    def test_theme_config_and_command(self):
+        app = self.make_app(mode="ask")
+        self.assertEqual(app.config.theme, "auto")
+        self.assertEqual(app.ui.theme.name, "auto")
+        command = app.commands.get("/theme")
+        command.execute(app, [], "dark")
+        self.assertEqual(app.config.theme, "dark")
+        self.assertEqual(app.ui.theme.name, "dark")
+        self.assertEqual(app.store.load().theme, "dark")
+        command.execute(app, [], "light")
+        self.assertEqual(app.ui.theme.name, "light")
+        command.execute(app, [], "unknown")
+        self.assertEqual(app.config.theme, "light")
+        command.execute(app, [], "list")
+        command.execute(app, [], "")
+
+    def test_permissions_edit(self):
+        from giga_cli.constants import PERM_ALLOW_DEFAULT, PERM_DENY_DEFAULT
+
+        app = self.make_app(mode="ask")
+        command = app.commands.get("/permissions")
+
+        command.execute(app, [], "allow make test")
+        self.assertIn("make test", app.config.perm_allow)
+        self.assertIn("make test", app.store.load().perm_allow)
+
+        command.execute(app, [], "allow curl")
+        self.assertIn("curl", app.config.perm_allow)
+        command.execute(app, [], "deny curl")
+        self.assertIn("curl", app.config.perm_deny)
+        self.assertNotIn("curl", app.config.perm_allow)
+        self.assertIn("curl", app.store.load().perm_deny)
+
+        command.execute(app, [], 'remove "curl"')
+        self.assertNotIn("curl", app.config.perm_deny)
+        self.assertNotIn("curl", app.config.perm_allow)
+
+        command.execute(app, [], "")
+        command.execute(app, [], "edit")
+        command.execute(app, [], "allow")
+        command.execute(app, [], "remove missing-pattern")
+        command.execute(app, [], "bogus")
+
+        command.execute(app, [], "reset")
+        self.assertEqual(app.config.perm_allow, PERM_ALLOW_DEFAULT)
+        self.assertEqual(app.config.perm_deny, PERM_DENY_DEFAULT)
+
+    def test_update_command(self):
+        from giga_cli.commands.meta_cmds import UpdateCommand
+        from giga_cli.constants import VERSION
+
+        class FakeChecker:
+            def __init__(self, version):
+                self.version = version
+
+            def latest_version(self):
+                return self.version
+
+        app = self.make_app(mode="ask")
+        sent = []
+        app.run_shell = lambda cmd: sent.append(cmd)
+        app.ui.confirm = lambda *a, **k: True
+
+        UpdateCommand(FakeChecker("9.9.9")).execute(app, [], "")
+        self.assertEqual(sent, ["pip install -U giga-cli"])
+
+        sent.clear()
+        UpdateCommand(FakeChecker(VERSION)).execute(app, [], "")
+        self.assertEqual(sent, [])
+
+        UpdateCommand(FakeChecker(None)).execute(app, [], "")
+        self.assertEqual(sent, [])
+
+    def test_keybindings_and_font(self):
+        from giga_cli.input_ux import KEYBINDINGS
+
+        app = self.make_app(mode="ask")
+        self.assertTrue(len(KEYBINDINGS) >= 5)
+        app.commands.get("/keybindings").execute(app, [], "")
+        app.commands.get("/keybindings").execute(app, [], "edit")
+        app.commands.get("/font").execute(app, [], "")
+
+    def test_build_llm_prompts_and_saves_key_in_user_dir(self):
+        from giga_cli.llm import build_llm
+
+        env_dir = self.tmp / "user_giga"
+
+        class FakeUI:
+            def __init__(self):
+                self.notes = []
+                self.errors = []
+
+            def input(self, prompt):
+                return "test-key-12345"
+
+            def print(self, message):
+                self.notes.append(message)
+
+            def error(self, message):
+                self.errors.append(message)
+
+        saved = {k: os.environ.pop(k) for k in ("GIGACHAT_API_KEY", "API_KEY") if k in os.environ}
+        try:
+            llm = build_llm(FakeUI(), env_dir=env_dir)
+            self.assertEqual(llm.model, "GigaChat/GigaChat-4-708B-A41")
+            env_file = env_dir / ".env"
+            self.assertTrue(env_file.exists())
+            content = env_file.read_text(encoding="utf-8")
+            self.assertIn("GIGACHAT_API_KEY", content)
+            self.assertIn("test-key-12345", content)
+        finally:
+            os.environ.pop("GIGACHAT_API_KEY", None)
+            os.environ.pop("API_KEY", None)
+            os.environ.update(saved)
+
+    def test_updater_versions(self):
+        from giga_cli.updater import is_newer, version_tuple
+
+        self.assertEqual(version_tuple("1.2"), (1, 2, 0))
+        self.assertTrue(is_newer("0.5.0", "0.4.0"))
+        self.assertTrue(is_newer("0.4.10", "0.4.2"))
+        self.assertFalse(is_newer("0.4.0", "0.4.0"))
+        self.assertFalse(is_newer(None, "0.4.0"))
+
+
+class TestMCP(BaseCase):
+    SERVER_CODE = (
+        "import sys, json\n"
+        "def send(obj):\n"
+        "    sys.stdout.write(json.dumps(obj) + '\\n')\n"
+        "    sys.stdout.flush()\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if not line:\n"
+        "        continue\n"
+        "    try:\n"
+        "        msg = json.loads(line)\n"
+        "    except Exception:\n"
+        "        continue\n"
+        "    method = msg.get('method')\n"
+        "    mid = msg.get('id')\n"
+        "    if method == 'initialize':\n"
+        "        send({'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': '2024-11-05', 'capabilities': {'tools': {}}, 'serverInfo': {'name': 'fake', 'version': '1.0'}}})\n"
+        "    elif method == 'tools/list':\n"
+        "        send({'jsonrpc': '2.0', 'id': mid, 'result': {'tools': [\n"
+        "            {'name': 'echo', 'description': 'Echo tool', 'inputSchema': {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text']}},\n"
+        "            {'name': 'fail', 'description': 'Fail tool', 'inputSchema': {'type': 'object', 'properties': {}}}]}})\n"
+        "    elif method == 'tools/call':\n"
+        "        params = msg.get('params', {})\n"
+        "        tool = params.get('name')\n"
+        "        args = params.get('arguments', {})\n"
+        "        if tool == 'echo':\n"
+        "            send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': 'echo:' + str(args.get('text', ''))}], 'isError': False}})\n"
+        "        else:\n"
+        "            send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': 'boom'}], 'isError': True}})\n"
+        "    elif mid is not None:\n"
+        "        send({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': 'method not found'}})\n"
+    )
+
+    def _setup_fake_server(self):
+        server_path = self.tmp / "fake_mcp_server.py"
+        server_path.write_text(self.SERVER_CODE, encoding="utf-8")
+        mcp_dir = self.tmp / ".giga"
+        mcp_dir.mkdir(parents=True, exist_ok=True)
+        (mcp_dir / "mcp.json").write_text(
+            json.dumps({
+                "mcpServers": {
+                    "fake": {"command": sys.executable, "args": [str(server_path)], "timeout": 10}
+                }
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def test_mcp_tools_registered_and_called(self):
+        self._setup_fake_server()
+        app = self.make_app(mode="ask")
+        try:
+            self.assertIn("fake", app.mcp.clients)
+            names = app.tools.names()
+            self.assertIn("mcp__fake__echo", names)
+            self.assertIn("mcp__fake__fail", names)
+            result = app.tools.execute("mcp__fake__echo", {"text": "hi"}, app.masker)
+            self.assertEqual(result, "echo:hi")
+            result = app.tools.execute("mcp__fake__fail", {}, app.masker)
+            self.assertIn("MCP-ошибка", result)
+            self.assertIn("boom", result)
+            self.assertIn("mcp__fake__echo", app.agent.system_prompt())
+            app.commands.get("/mcp").execute(app, [], "")
+            app.commands.get("/mcp").execute(app, [], "tools")
+        finally:
+            app.close()
+
+    def test_mcp_reload_and_command(self):
+        self._setup_fake_server()
+        app = self.make_app(mode="ask")
+        try:
+            app.commands.get("/mcp").execute(app, [], "reload")
+            self.assertIn("mcp__fake__echo", app.tools.names())
+            self.assertTrue(app.mcp.clients["fake"].alive)
+            self.assertEqual(len(app.mcp.adapters), 2)
+        finally:
+            app.close()
+
+    def test_mcp_broken_server_no_crash(self):
+        mcp_dir = self.tmp / ".giga"
+        mcp_dir.mkdir(parents=True, exist_ok=True)
+        (mcp_dir / "mcp.json").write_text(
+            json.dumps({"mcpServers": {"broken": {"command": "definitely-not-existing-command-xyz"}}}),
+            encoding="utf-8",
+        )
+        app = self.make_app(mode="ask")
+        try:
+            self.assertEqual(len(app.mcp.clients), 0)
+            self.assertTrue(app.mcp.errors)
+            app.commands.get("/mcp").execute(app, [], "")
+        finally:
+            app.close()
+
+    def test_mcp_config_merge(self):
+        from giga_cli.mcp import MCPManager
+
+        home = self.tmp / "home" / ".giga"
+        home.mkdir(parents=True)
+        project = self.tmp / "proj"
+        (project / ".giga").mkdir(parents=True)
+        (home / "mcp.json").write_text(
+            json.dumps({
+                "mcpServers": {
+                    "a": {"command": "python", "args": ["x"]},
+                    "b": {"command": "python", "args": ["1"]},
+                }
+            }),
+            encoding="utf-8",
+        )
+        (project / ".giga" / "mcp.json").write_text(
+            json.dumps({"mcpServers": {"b": {"args": ["2"]}, "c": {"command": "node", "args": ["y"]}}}),
+            encoding="utf-8",
+        )
+        manager = MCPManager(project, home)
+        servers = manager.load_servers()
+        self.assertIn("a", servers)
+        self.assertIn("b", servers)
+        self.assertIn("c", servers)
+        self.assertEqual(servers["b"].args, ["2"])
+        self.assertEqual(servers["b"].command, "python")
+
+
+class TestMultimodal(BaseCase):
+    def test_image_attached_for_vision_model(self):
+        image = self.tmp / "pic.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 16)
+        app = self.make_app(mode="ask")
+        self.assertTrue(app.multimodal.supports_vision())
+
+        result = app.multimodal.build_user_content("опиши pic.png")
+        self.assertIsInstance(result.content, list)
+        self.assertEqual(len(result.content), 2)
+        self.assertEqual(result.content[0], {"type": "text", "text": "опиши pic.png"})
+        self.assertEqual(result.content[1]["type"], "image_url")
+        self.assertTrue(result.content[1]["image_url"]["url"].startswith("data:image/png;base64,"))
+        self.assertEqual(result.images, [str(image.resolve())])
+
+    def test_image_not_attached_for_non_vision_model(self):
+        image = self.tmp / "pic.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 16)
+        app = self.make_app(mode="ask")
+        app.config.model = "GigaChat/GigaChat-2"
+
+        result = app.multimodal.build_user_content("pic.png")
+        self.assertIsInstance(result.content, str)
+        self.assertTrue(result.warnings)
+        self.assertIn("не поддерживает изображения", result.warnings[0])
+
+    def test_image_outside_or_too_large_ignored(self):
+        from giga_cli.multimodal import MAX_IMAGE_BYTES
+
+        big = self.tmp / "big.png"
+        with open(big, "wb") as f:
+            f.truncate(MAX_IMAGE_BYTES + 1)
+        app = self.make_app(mode="ask")
+
+        result = app.multimodal.build_user_content("посмотри big.png")
+        self.assertIsInstance(result.content, str)
+        self.assertTrue(any("больше" in w for w in result.warnings))
+
+        result = app.multimodal.build_user_content("посмотри ../outside.png")
+        self.assertIsInstance(result.content, str)
+        self.assertFalse(result.warnings)
+
+    def test_interactive_message_with_image_goes_to_model(self):
+        image = self.tmp / "shot.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 16)
+        app = self.make_app(
+            mode="ask",
+            responses=[[chunk_content("Вижу")]],
+            console_input=FakeConsoleInput(["что на shot.png?", "/exit"]),
+        )
+        app.run_interactive()
+        calls = app.llm._client.chat.completions.calls
+        self.assertEqual(len(calls), 1)
+        user_messages = [m for m in calls[0]["messages"] if m["role"] == "user"]
+        content = user_messages[-1]["content"]
+        self.assertIsInstance(content, list)
+        self.assertEqual(content[1]["type"], "image_url")
+
+    def test_pdf_extraction(self):
+        from giga_cli.documents import extract_pdf_text
+
+        pdf = self.tmp / "doc.pdf"
+        pdf.write_bytes(b"%PDF-1.4 fake")
+        fake_proc = SimpleNamespace(returncode=0, stdout="Текст PDF", stderr="")
+        with unittest.mock.patch("giga_cli.documents.which", return_value="/bin/pdftotext"), \
+             unittest.mock.patch("giga_cli.documents.subprocess.run", return_value=fake_proc):
+            self.assertEqual(extract_pdf_text(pdf), "Текст PDF")
+
+        with unittest.mock.patch("giga_cli.documents.which", return_value=None), \
+             unittest.mock.patch("giga_cli.documents._extract_with_pypdf", return_value=None):
+            result = extract_pdf_text(pdf)
+            self.assertIn("pdftotext", result)
+            self.assertIn("pypdf", result)
+
+    def test_read_file_pdf_delegates_to_extractor(self):
+        pdf = self.tmp / "doc.pdf"
+        pdf.write_bytes(b"%PDF-1.4 fake")
+        app = self.make_app(mode="ask")
+        with unittest.mock.patch("giga_cli.documents.extract_pdf_text", return_value="PDF текст"):
+            result = app.tools.execute("read_file", {"path": "doc.pdf"}, app.masker)
+        self.assertIn("PDF", result)
+        self.assertIn("PDF текст", result)
+
+
+if __name__ == "__main__":
+    unittest.main()

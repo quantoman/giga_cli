@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "giga-cli"
+version = "0.5.0"
+description = "Giga CLI — консольный AI-агент на базе GigaChat (Sber)"
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = ["giga", "gigachat", "cli", "ai", "agent", "llm"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "openai>=1.0",
+    "rich>=13.0",
+    "python-dotenv>=1.0",
+    "prompt_toolkit>=3.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["build", "twine"]
+
+[project.scripts]
+giga = "giga_cli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["giga_cli*"]
+exclude = ["tests*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
