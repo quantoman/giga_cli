@@ -80,11 +80,14 @@ class UI:
         color = self.theme.question_color
         self.console.print(Panel(text, title=f"[bold {color}]👤 Вы[/]", border_style=color, padding=(1, 2)))
 
-    def answer(self, text: str, stats: str) -> None:
+    def answer(self, text: str, stats: str, context: str = "") -> None:
         color = self.theme.answer_color
         self.console.print()
         self.console.print(Panel(Markdown(text), title=f"[bold {color}]🤖 Giga[/]", border_style=color, padding=(1, 2)))
-        self.console.print(f"  📊 {stats}\n")
+        self.console.print(f"  📊 {stats}")
+        if context:
+            self.console.print(f"  [dim]{context}[/]")
+        self.console.print()
 
     def plan_panel(self, text: str) -> None:
         color = self.theme.plan_color

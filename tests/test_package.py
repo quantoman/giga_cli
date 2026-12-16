@@ -305,6 +305,78 @@ class TestToolsAndCommands(BaseCase):
         code = app.run_task("привет")
         self.assertEqual(code, 0)
 
+    def test_add_skips_protected_and_env(self):
+        app = self.make_app()
+        (self.tmp / ".env").write_text("GIGACHAT_API_KEY=secret\n", encoding="utf-8")
+        (self.tmp / "code.py").write_text("print(1)\n", encoding="utf-8")
+        app.commands.get("/add").execute(app, [], ".")
+        files = [p for p, _ in app.session.context_files]
+        self.assertIn("code.py", files)
+        self.assertFalse(any(p == ".env" or p.endswith("/.env") for p in files))
+        app.commands.get("/add").execute(app, [], ".env")
+        self.assertFalse(any(p == ".env" or p.endswith("/.env") for p, _ in app.session.context_files))
+
+    def test_export_rejects_outside_workdir_and_protected(self):
+        app = self.make_app()
+        outside = self.tmp.parent / "giga_escape_export.md"
+        if outside.exists():
+            outside.unlink()
+        app.commands.get("/export").execute(app, [], "../giga_escape_export.md")
+        self.assertFalse(outside.exists())
+        app.commands.get("/export").execute(app, [], ".env")
+        self.assertFalse((self.tmp / ".env").exists())
+        out = app.ui.console.file.getvalue()
+        self.assertIn("вне рабочей папки", out)
+
+    def test_git_arguments_and_github_issue(self):
+        from giga_cli.commands import dev_cmds
+
+        app = self.make_app(mode="full-auto")
+        sent = []
+        app.run_shell = lambda cmd: sent.append(cmd)
+        original_which = dev_cmds.which
+        dev_cmds.which = lambda name: name if name in ("git", "gh") else original_which(name)
+        try:
+            app.commands.get("/git").execute(app, [], "diff HEAD~1")
+            app.commands.get("/git").execute(app, [], "log -5")
+            app.commands.get("/git").execute(app, [], 'commit -m "feat: test"')
+            app.commands.get("/github").execute(app, [], "issue 123")
+        finally:
+            dev_cmds.which = original_which
+        self.assertEqual(sent, [
+            "git diff HEAD~1",
+            "git log -5",
+            'git commit -m "feat: test"',
+            "gh issue 123",
+        ])
+
+    def test_test_lint_fmt_missing_tools(self):
+        from giga_cli.commands import dev_cmds
+
+        app = self.make_app(mode="full-auto")
+        (self.tmp / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+        sent = []
+        app.run_shell = lambda cmd: sent.append(cmd)
+        original = dev_cmds._has_module
+        dev_cmds._has_module = lambda name: False
+        try:
+            app.commands.get("/lint").execute(app, [], "")
+            app.commands.get("/fmt").execute(app, [], "")
+            app.commands.get("/test").execute(app, [], "")
+        finally:
+            dev_cmds._has_module = original
+        self.assertEqual(sent, [])
+        out = app.ui.console.file.getvalue()
+        self.assertIn("ruff не установлен", out)
+        self.assertIn("pytest не установлен", out)
+
+    def test_read_only_full_auto_persist(self):
+        app = self.make_app(mode="ask")
+        app.commands.get("/read-only").execute(app, [], "")
+        self.assertEqual(app.store.load().mode, "read-only")
+        app.commands.get("/full-auto").execute(app, [], "")
+        self.assertEqual(app.store.load().mode, "full-auto")
+
     def test_registry_names(self):
         names = set(build_command_registry().names())
         for required in ("/help", "/mode", "/plan", "/add", "/rm", "/grep", "/diff", "/revert",
@@ -927,6 +999,35 @@ class TestMultimodal(BaseCase):
             result = app.tools.execute("read_file", {"path": "doc.pdf"}, app.masker)
         self.assertIn("PDF", result)
         self.assertIn("PDF текст", result)
+
+
+class TestContextUsage(BaseCase):
+    def test_estimate_messages_tokens(self):
+        from giga_cli.utils import estimate_messages_tokens
+
+        messages = [
+            {"role": "system", "content": "a" * 40},
+            {"role": "user", "content": [
+                {"type": "text", "text": "b" * 20},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+            ]},
+        ]
+        tokens = estimate_messages_tokens(messages)
+        self.assertGreater(tokens, 1000)  # изображение даёт ~1000 токенов
+        self.assertGreaterEqual(estimate_messages_tokens([]), 1)
+
+    def test_context_line_displayed_under_answer(self):
+        app = self.make_app(
+            mode="ask",
+            responses=[[chunk_content("Ответ")]],
+            console_input=FakeConsoleInput(["привет", "/exit"]),
+        )
+        app.run_interactive()
+        out = app.ui.console.file.getvalue()
+        self.assertIn("контекст: ~", out)
+        self.assertIn("/ 100 000 ток.", out)
+        _, limit = app.agent.context_usage(app.agent.build_history())
+        self.assertEqual(limit, app.config.max_tokens_per_session)
 
 
 if __name__ == "__main__":

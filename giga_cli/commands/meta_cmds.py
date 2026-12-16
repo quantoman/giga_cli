@@ -97,7 +97,13 @@ class ExportCommand(Command):
 
     def execute(self, app, history, args):
         target_name = args.strip() or f"giga_session_{app.session.id}.md"
-        target = app.guard.resolve(target_name) or (app.workdir / target_name)
+        target = app.guard.resolve(target_name)
+        if target is None:
+            app.ui.print("❌ путь вне рабочей папки")
+            return CommandResult()
+        if app.guard.is_protected(target_name):
+            app.ui.print(f"❌ защищённый файл {target_name}: экспорт в него запрещён")
+            return CommandResult()
         try:
             count = app.session.export_markdown(target)
             app.ui.print(f"✅ экспорт: {target} ({count} строк)")
@@ -360,6 +366,7 @@ class ReadOnlyCommand(Command):
 
     def execute(self, app, history, args):
         app.config.mode = "read-only"
+        app.store.save(app.config)
         app.ui.print("✅ режим: read-only")
         return CommandResult()
 
@@ -369,6 +376,7 @@ class FullAutoCommand(Command):
 
     def execute(self, app, history, args):
         app.config.mode = "full-auto"
+        app.store.save(app.config)
         app.ui.print("✅ режим: full-auto")
         return CommandResult()
 

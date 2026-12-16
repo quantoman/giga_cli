@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .project import RulesLoader
+from .utils import estimate_messages_tokens
 
 if TYPE_CHECKING:
     from .config import Config
@@ -90,6 +91,12 @@ class Agent:
         """Обновляет системный промпт в уже открытой истории (смена языка и т.п.)."""
         if history and history[0].get("role") == "system":
             history[0]["content"] = self.system_prompt()
+
+    def context_usage(self, history: list) -> tuple[int, int]:
+        """Оценка заполненности контекста: (использовано токенов, лимит)."""
+        used = estimate_messages_tokens(history)
+        limit = max(1, int(self.config.max_tokens_per_session))
+        return used, limit
 
     def ask(self, history: list, depth: int = 0, cancel_event=None) -> str:
         """Потоковый запрос к модели; при tool_calls выполняет инструменты и продолжает.

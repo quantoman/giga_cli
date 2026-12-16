@@ -110,9 +110,16 @@ class GigaApp:
         history.append(self._make_user_message(prompt))
         self.session.log_transcript("user", prompt)
         ans = self._ask(history)
-        self.ui.answer(ans, f"⚡ ~{len(ans) // 4} токенов")
         history.append({"role": "assistant", "content": ans})
+        self.ui.answer(ans, f"⚡ ~{len(ans) // 4} токенов", context=self._context_line(history))
         self.session.log_transcript("assistant", ans)
+
+    def _context_line(self, history: list) -> str:
+        used, limit = self.agent.context_usage(history)
+        percent = min(100, round(used / limit * 100)) if limit else 0
+        used_str = f"{used:,}".replace(",", " ")
+        limit_str = f"{limit:,}".replace(",", " ")
+        return f"контекст: ~{used_str} / {limit_str} ток. ({percent}%)"
 
     def _handle_custom_command(self, name: str, history: list) -> bool:
         template = self.config.custom_commands.get(name)
@@ -196,7 +203,7 @@ class GigaApp:
 
             history.append(self._make_user_message((plan_text + "\n\n" if plan_text else "") + q))
             ans = self._ask(history)
-            stats = f"⚡ ~{len(ans) // 4} токенов · всего ~{self.session.tokens_est}"
-            self.ui.answer(ans, stats)
             history.append({"role": "assistant", "content": ans})
+            stats = f"⚡ ~{len(ans) // 4} токенов · всего ~{self.session.tokens_est}"
+            self.ui.answer(ans, stats, context=self._context_line(history))
             self.session.log_transcript("assistant", ans)

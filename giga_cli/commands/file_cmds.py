@@ -34,7 +34,7 @@ class AddCommand(Command):
                     rel = str(f.relative_to(app.workdir))
                 except ValueError:
                     continue
-                if is_ignored(rel, patterns) or rel in existing:
+                if is_ignored(rel, patterns) or rel in existing or app.guard.is_protected(rel):
                     continue
                 if total_chars > 200000 or added >= 50:
                     break
@@ -47,6 +47,9 @@ class AddCommand(Command):
                 total_chars += len(text)
             app.session.log_event("add", f"{path} ({added} файлов)")
             ui.print(f"✅ в контексте файлов: {added} (~{total_chars} симв.)")
+            return CommandResult()
+        if app.guard.is_protected(path):
+            ui.print(f"❌ защищённый файл {path}: добавление в контекст запрещено")
             return CommandResult()
         try:
             text = read_text_auto(target)

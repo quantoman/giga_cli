@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 APP_NAME = "giga"
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = PACKAGE_DIR.parent
@@ -63,4 +63,7 @@ OUTBOUND_ALLOW_DEFAULT = ["foundation-models.api.cloud.ru", "github.com", "regis
 SECRET_ENV_NAMES = ("GIGACHAT_API_KEY", "API_KEY", "GH_TOKEN", "GL_TOKEN", "TOKEN", "SECRET")
 
 # Каталоги, которые никогда не индексируются поиском и /add .
-IGNORE_DEFAULTS = (".git", "__pycache__", "node_modules", ".venv", "venv", ".idea")
+IGNORE_DEFAULTS = (
+    ".git", "__pycache__", "node_modules", ".venv", "venv", ".idea",
+    "dist", "build", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".eggs",
+)

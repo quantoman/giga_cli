@@ -66,3 +66,28 @@ def is_ignored(rel_path: str, patterns: list[str]) -> bool:
 
 def which(name: str) -> Optional[str]:
     return shutil.which(name)
+
+
+def estimate_messages_tokens(messages: list) -> int:
+    """Грубая оценка токенов контекста: ~4 символа на токен + накладные расходы."""
+    total_chars = 0
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        total_chars += 8
+        content = message.get("content")
+        if isinstance(content, str):
+            total_chars += len(content)
+        elif isinstance(content, list):
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text":
+                    total_chars += len(str(part.get("text", "")))
+                elif part.get("type") == "image_url":
+                    total_chars += 4000  # ~1000 токенов на изображение
+        for tool_call in message.get("tool_calls") or []:
+            if isinstance(tool_call, dict):
+                fn = tool_call.get("function") or {}
+                total_chars += len(str(fn.get("name", ""))) + len(str(fn.get("arguments", "")))
+    return max(1, total_chars // 4)
