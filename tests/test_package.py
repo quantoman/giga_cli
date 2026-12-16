@@ -392,6 +392,29 @@ class TestInputUX(BaseCase):
         self.assertEqual(app.config.mode, "ask")
         self.assertEqual(len(fake_input.prompts), 2)
 
+    def test_lang_change_updates_system_prompt_immediately(self):
+        app = self.make_app(
+            mode="ask",
+            responses=[[chunk_content("Hi")]],
+            console_input=FakeConsoleInput(["/lang en", "hello", "/exit"]),
+        )
+        app.run_interactive()
+        calls = app.llm._client.chat.completions.calls
+        self.assertEqual(len(calls), 1)
+        system = calls[0]["messages"][0]
+        self.assertEqual(system["role"], "system")
+        self.assertIn("Answer in English.", system["content"])
+        self.assertNotIn("Отвечай на русском", system["content"])
+
+    def test_mode_lang_updates_existing_history(self):
+        app = self.make_app(mode="ask")
+        history = app.agent.build_history()
+        self.assertIn("Отвечай на русском", history[0]["content"])
+        app.commands.get("/mode").execute(app, history, "lang en")
+        self.assertIn("Answer in English.", history[0]["content"])
+        app.commands.get("/lang").execute(app, history, "ru")
+        self.assertIn("Отвечай на русском", history[0]["content"])
+
 
 class TestProjectLayer(BaseCase):
     def _write_hook(self, name: str, body: str) -> Path:

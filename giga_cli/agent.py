@@ -86,6 +86,11 @@ class Agent:
     def build_history(self) -> list:
         return [{"role": "system", "content": self.system_prompt()}]
 
+    def refresh_system_prompt(self, history: list) -> None:
+        """Обновляет системный промпт в уже открытой истории (смена языка и т.п.)."""
+        if history and history[0].get("role") == "system":
+            history[0]["content"] = self.system_prompt()
+
     def ask(self, history: list, depth: int = 0, cancel_event=None) -> str:
         """Потоковый запрос к модели; при tool_calls выполняет инструменты и продолжает.
 

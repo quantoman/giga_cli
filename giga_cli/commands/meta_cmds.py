@@ -271,6 +271,7 @@ class LangCommand(Command):
             return CommandResult()
         app.config.lang = lang
         app.store.save(app.config)
+        app.agent.refresh_system_prompt(history)
         app.ui.print(f"✅ язык: {lang}")
         return CommandResult()
 
@@ -325,10 +326,12 @@ class ModeCommand(Command):
         elif value == "lang ru":
             config.lang = "ru"
             app.store.save(config)
+            app.agent.refresh_system_prompt(history)
             ui.print("✅ язык: ru")
         elif value == "lang en":
             config.lang = "en"
             app.store.save(config)
+            app.agent.refresh_system_prompt(history)
             ui.print("✅ язык: en")
         else:
             ui.print("mode: ask | full-auto | read-only | plan [on/off] | lang ru|en")
