@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import Optional, Sequence
 
+from rich import box
 from rich.console import Console, Group
 from rich.markdown import Markdown
 from rich.panel import Panel
@@ -130,6 +131,13 @@ class UI:
     def banner(self, config, workdir) -> None:
         color = self.theme.answer_color
         plan_state = self.tr("on") if config.plan_mode else self.tr("off")
+        self.console.print(Panel(
+            Text(self.tr("banner_warning_text"), style="bold bright_yellow", justify="center"),
+            title=f"[bold white on red] {self.tr('banner_warning_title')} [/]",
+            border_style="bold red",
+            box=box.HEAVY,
+            padding=(1, 2),
+        ))
         self.console.print(Panel.fit(
             f"[bold {color}]Giga CLI[/]  v{VERSION}  ·  {config.model}\n"
             f"📁 {self.tr('banner_workspace')}: {workdir}\n"

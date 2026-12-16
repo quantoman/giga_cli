@@ -593,6 +593,24 @@ class TestInputUX(BaseCase):
         self.assertIn("send message", output)
         self.assertNotIn("отправить сообщение", output)
 
+    def test_banner_shows_prominent_warning_ru_and_en(self):
+        app = self.make_app(mode="ask")
+        app.ui.banner(app.config, self.tmp)
+        output = app.ui.console.file.getvalue()
+        self.assertIn("ВНИМАТЕЛЬНО ПРОВЕРЯЙТЕ ЗАПРОСЫ АГЕНТА", output)
+        self.assertIn("внешние сервисы", output)
+        self.assertIn("конфиденциальные и персональные данные", output)
+        self.assertIn("законодательством РФ", output)
+
+        app.ui.set_language("en")
+        app.ui.console.file.seek(0)
+        app.ui.console.file.truncate(0)
+        app.ui.banner(app.config, self.tmp)
+        output_en = app.ui.console.file.getvalue()
+        self.assertIn("CAREFULLY REVIEW AGENT REQUESTS", output_en)
+        self.assertIn("external services", output_en)
+        self.assertIn("applicable law", output_en)
+
 
 class TestProjectLayer(BaseCase):
     def _write_hook(self, name: str, body: str) -> Path:
