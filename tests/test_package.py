@@ -287,6 +287,28 @@ class TestToolsAndCommands(BaseCase):
         res = reg.get("/new").execute(app, history, "")
         self.assertNotEqual(app.session.id, old_id)
 
+    def test_model_command_rejects_unknown_model(self):
+        app = self.make_app(mode="ask")
+        before = app.config.model
+        app.commands.get("/model").execute(app, [], "--help")
+        self.assertEqual(app.config.model, before)
+        self.assertIn("неизвестная модель", app.ui.console.file.getvalue())
+
+    def test_invalid_config_model_falls_back_to_default(self):
+        from giga_cli.constants import DEFAULT_MODEL
+
+        store = ConfigStore(self.tmp / ".giga")
+        config = store.load()
+        config.model = "--help"
+        ui = UI(console=Console(file=io.StringIO(), force_terminal=False, color_system=None))
+        app = GigaApp(config=config, store=store, workdir=self.tmp, ui=ui, llm=GigaLLM(FakeClient(), "m"))
+        try:
+            self.assertEqual(app.config.model, DEFAULT_MODEL)
+            self.assertEqual(app.llm.model, DEFAULT_MODEL)
+            self.assertIn("не поддерживается", ui.console.file.getvalue())
+        finally:
+            app.close()
+
     def test_import_export_roundtrip(self):
         app = self.make_app()
         app.session.log_transcript("user", "привет")

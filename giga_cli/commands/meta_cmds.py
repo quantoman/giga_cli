@@ -332,7 +332,8 @@ class ModelCommand(Command):
             ))
             return CommandResult()
         if value not in KNOWN_MODELS:
-            ui.print(ui.tr("model_unknown"))
+            ui.print(ui.tr("model_unknown", value=value, names=", ".join(KNOWN_MODELS)))
+            return CommandResult()
         app.config.model = value
         app.llm.model = value
         app.store.save(app.config)

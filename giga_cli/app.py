@@ -8,6 +8,7 @@ from typing import Optional
 from .agent import Agent
 from .commands import build_command_registry
 from .config import Config, ConfigStore
+from .constants import DEFAULT_MODEL, KNOWN_MODELS
 from .hooks import HookManager
 from .input_ux import ConsoleInput, InterruptWatcher, build_console_input
 from .llm import GigaLLM, build_llm
@@ -41,6 +42,9 @@ class GigaApp:
         self.ui.masker = self.masker
         self.ui.apply_theme(config.theme)
         self.ui.set_language(config.lang)
+        if config.model not in KNOWN_MODELS:
+            self.ui.warn(self.ui.tr("model_invalid_fallback", model=config.model, fallback=DEFAULT_MODEL))
+            config.model = DEFAULT_MODEL
         self.guard = PathGuard(self.workdir, config.protected_files)
         self.policy = CommandPolicy(config)
         self.approver = Approver(config, self.ui)
