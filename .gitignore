@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Локальные заметки (не публикуются в репозитории)
+PUBLISHING.md
+
 # Python
 __pycache__/
 *.py[cod]

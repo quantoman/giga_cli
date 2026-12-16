@@ -270,7 +270,6 @@ giga_cli/
 ├── tests/                # unittest-тесты
 ├── pyproject.toml
 ├── README.md
-├── PUBLISHING.md
 ├── .env.example
 ├── .gitignore
 └── MANIFEST.in
@@ -280,4 +279,4 @@ giga_cli/
 
 ## Публикация
 
-Пошаговая инструкция по выпуску в PyPI — в [PUBLISHING.md](PUBLISHING.md).
+Релиз публикуется в PyPI автоматически: при создании GitHub Release срабатывает workflow `.github/workflows/publish.yml` (Trusted Publishing).
