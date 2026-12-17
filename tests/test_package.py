@@ -621,8 +621,10 @@ class TestInputUX(BaseCase):
         output = app.ui.console.file.getvalue()
         self.assertIn("ВНИМАТЕЛЬНО ПРОВЕРЯЙТЕ ЗАПРОСЫ АГЕНТА", output)
         self.assertIn("внешние сервисы", output)
-        self.assertIn("конфиденциальные и персональные данные", output)
-        self.assertIn("законодательством РФ", output)
+        self.assertIn("конфиденциальные данные", output)
+        self.assertIn("как есть", output)
+        self.assertIn("на свой страх и риск", output)
+        self.assertIn("не несёт ответственности", output)
 
         app.ui.set_language("en")
         app.ui.console.file.seek(0)
@@ -631,7 +633,9 @@ class TestInputUX(BaseCase):
         output_en = app.ui.console.file.getvalue()
         self.assertIn("CAREFULLY REVIEW AGENT REQUESTS", output_en)
         self.assertIn("external services", output_en)
-        self.assertIn("applicable law", output_en)
+        self.assertIn("as is", output_en)
+        self.assertIn("own risk", output_en)
+        self.assertIn("not liable", output_en)
 
 
 class TestProjectLayer(BaseCase):
