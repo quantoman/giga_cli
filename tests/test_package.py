@@ -235,6 +235,55 @@ class TestToolsAndCommands(BaseCase):
         self.assertTrue((self.tmp / "out.txt").exists())
         self.assertEqual(len(fake.chat.completions.calls), 2)
 
+    def test_tool_steps_collapsed_and_expandable(self):
+        (self.tmp / "secret.txt").write_text("UNIQUE_FILE_CONTENT_123\n", encoding="utf-8")
+        fake = FakeClient([
+            [chunk_tool_call(0, "call_a", "read_file", json.dumps({"path": "secret.txt"}))],
+            [chunk_content("Готово")],
+        ])
+        app = self.make_app()
+        app.llm = GigaLLM(fake, "test-model")
+        app.agent.llm = app.llm
+        history = app.agent.build_history()
+        history.append({"role": "user", "content": "посмотри"})
+
+        ans = app.agent.ask(history)
+        self.assertEqual(ans, "Готово")
+        self.assertEqual(len(app.session.steps), 1)
+        step = app.session.steps[0]
+        self.assertEqual(step.name, "read_file")
+        self.assertIn("read_file secret.txt", step.summary)
+
+        out = app.ui.console.file.getvalue()
+        self.assertIn("1. 🔧 read_file secret.txt", out)
+        self.assertNotIn("UNIQUE_FILE_CONTENT_123", out)
+
+        # /steps без аргументов вне TTY печатает свёрнутый список
+        app.commands.get("/steps").execute(app, history, "")
+        out = app.ui.console.file.getvalue()
+        self.assertIn("/steps — открыть список шагов", out)
+        self.assertNotIn("UNIQUE_FILE_CONTENT_123", out)
+
+        # /steps N раскрывает подробности шага
+        app.commands.get("/steps").execute(app, history, "1")
+        out = app.ui.console.file.getvalue()
+        self.assertIn("UNIQUE_FILE_CONTENT_123", out)
+        self.assertIn("Аргументы:", out)
+        self.assertIn("Результат:", out)
+
+        app.commands.get("/steps").execute(app, history, "2")
+        self.assertIn("нет шага 2", app.ui.console.file.getvalue())
+        app.commands.get("/steps").execute(app, history, "abc")
+        self.assertIn("использование: /steps", app.ui.console.file.getvalue())
+        app.commands.get("/steps").execute(app, history, "all")
+        self.assertIn("UNIQUE_FILE_CONTENT_123", app.ui.console.file.getvalue())
+
+        app.session.steps.clear()
+        before = len(app.ui.console.file.getvalue())
+        app.commands.get("/steps").execute(app, history, "")
+        out = app.ui.console.file.getvalue()[before:]
+        self.assertIn("шагов агента пока нет", out)
+
     def test_slash_commands_basic(self):
         app = self.make_app()
         reg = app.commands
@@ -403,7 +452,7 @@ class TestToolsAndCommands(BaseCase):
         names = set(build_command_registry().names())
         for required in ("/help", "/mode", "/plan", "/add", "/rm", "/grep", "/diff", "/revert",
                          "/restore", "/run", "/test", "/lint", "/fmt", "/git", "/github", "/jobs",
-                         "/kill", "/session", "/doctor", "/compact", "/export", "/import", "/new",
+                         "/kill", "/session", "/steps", "/doctor", "/compact", "/export", "/import", "/new",
                          "/prompt", "/prompts"):
             self.assertIn(required, names)
 

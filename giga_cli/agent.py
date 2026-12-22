@@ -183,9 +183,9 @@ class Agent:
                     args = json.loads(tc["arguments"] or "{}")
                 except Exception:
                     args = {}
-                self.ui.tool_call(name, args)
                 result = self.tools.execute(name, args, self.masker)
-                self.ui.tool_result(result)
+                step = self.session.add_step(name, self.ui.tool_args_text(args), result, self.ui.tool_summary(name, args))
+                self.ui.tool_step(step)
                 assistant_tool_calls.append({
                     "id": call_id,
                     "type": "function",
@@ -195,7 +195,6 @@ class Agent:
             # один assistant-месседж со всеми tool_calls + все tool-ответы с теми же id
             history.append({"role": "assistant", "content": buf or None, "tool_calls": assistant_tool_calls})
             history.extend(tool_messages)
-            self.ui.print(self.ui.tr("continuing_after_tools"))
             self.session.log_event("tool_calls", f"{len(tool_calls_buffer)} шт.")
             return self._ask(history, depth + 1, cancel_event=cancel_event, stream=stream)
 

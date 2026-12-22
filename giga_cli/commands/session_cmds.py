@@ -1,6 +1,7 @@
-"""Команды сессий: /session, /jobs, /kill."""
+"""Команды сессий: /session, /steps, /jobs, /kill."""
 from __future__ import annotations
 
+import sys
 import time
 from datetime import datetime
 
@@ -83,6 +84,41 @@ class JobsCommand(Command):
 
     def execute(self, app, history, args):
         app.ui.print(app.runner.jobs_report())
+        return CommandResult()
+
+
+class StepsCommand(Command):
+    name = "/steps"
+
+    def execute(self, app, history, args):
+        ui = app.ui
+        steps = app.session.steps
+        if not steps:
+            ui.print(ui.tr("steps_none"))
+            return CommandResult()
+        sub = args.strip()
+        low = sub.lower()
+        if low in ("", "open", "list"):
+            if low != "list" and ui.console.is_terminal and sys.stdin and sys.stdin.isatty():
+                from ..step_viewer import browse_steps
+
+                if browse_steps(ui, steps):
+                    return CommandResult()
+            ui.print_steps(steps)
+            return CommandResult()
+        if low == "all":
+            for step in steps:
+                ui.show_step_details(step)
+            return CommandResult()
+        try:
+            number = int(sub)
+        except ValueError:
+            ui.print(ui.tr("steps_usage"))
+            return CommandResult()
+        if not 1 <= number <= len(steps):
+            ui.print(ui.tr("steps_bad_number", n=number, total=len(steps)))
+            return CommandResult()
+        ui.show_step_details(steps[number - 1])
         return CommandResult()
 
 

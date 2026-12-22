@@ -31,7 +31,7 @@
 
 | Блок | Что умеет |
 |---|---|
-| Агент | Диалог с моделью, потоковый вывод, вызов инструментов по function calling |
+| Агент | Диалог с моделью, потоковый вывод, вызов инструментов по function calling, свёрнутые шаги (`/steps`) |
 | Инструменты | `list_dir`, `read_file`, `write_file`, `patch_file`, `grep`, `run_command` |
 | Безопасность | Пути только внутри рабочей папки, чёрный список команд, `protected_files`, маскирование секретов |
 | Режимы | `ask`, `full-auto`, `read-only`, `plan`, `--workdir`, `--lang` |
@@ -121,7 +121,7 @@ python -m giga_cli                      # запуск модулем
 
 | Группа | Команды |
 |---|---|
-| Сессия | `/help`, `/exit`, `/quit`, `/clear`, `/reset`, `/new`, `/compact`, `/export`, `/import` |
+| Сессия | `/help`, `/exit`, `/quit`, `/clear`, `/reset`, `/new`, `/compact`, `/export`, `/import`, `/steps [N\|all]` |
 | Модели | `/model`, `/model list`, `/model <имя>` |
 | Режимы | `/mode`, `/plan [on\|off]`, `/read-only`, `/full-auto`, `/lang ru\|en` |
 | Права | `/permissions`, `/permissions allow\|deny\|remove <шаблон>`, `/permissions reset`, `/permissions edit` |

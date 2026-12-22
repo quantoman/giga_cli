@@ -8,6 +8,7 @@ from rich import box
 from rich.console import Console, Group
 from rich.live import Live
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 from rich.spinner import Spinner
 from rich.table import Table
@@ -53,6 +54,7 @@ class UI:
         self.theme = get_theme("auto")
         self.lang = normalize_lang(lang)
         self.selector = selector or build_selector(self)
+        self._steps_hint_shown = False
 
     # --- язык и тема ---
     def set_language(self, lang: str) -> None:
@@ -174,13 +176,92 @@ class UI:
             border_style=color,
         ))
 
-    def tool_call(self, name: str, args: dict) -> None:
-        safe = {k: (v if k != "content" else f"<{self.tr('chars_short', n=len(v))}>") for k, v in args.items()}
-        self.console.print(f"  🔧 [yellow]{name}[/]({json.dumps(safe, ensure_ascii=False)[:300]})")
+    @staticmethod
+    def _short_value(value, limit: int = 60) -> str:
+        if not isinstance(value, str):
+            value = json.dumps(value, ensure_ascii=False)
+        text = " ".join(str(value).split())
+        return text if len(text) <= limit else text[: limit - 1] + "…"
 
-    def tool_result(self, result: str) -> None:
-        masked = self.masker.mask(result)
-        self.console.print(f"  📥 [dim]{masked[:200]}{'...' if len(masked) > 200 else ''}[/]\n")
+    def tool_summary(self, name: str, args: dict) -> str:
+        args = args if isinstance(args, dict) else {}
+        if name == "list_dir":
+            label = f"list_dir {args.get('path') or '.'}"
+        elif name == "read_file":
+            extra = []
+            if args.get("offset"):
+                extra.append(f"offset={args['offset']}")
+            if args.get("limit"):
+                extra.append(f"limit={args['limit']}")
+            label = f"read_file {args.get('path', '')}"
+            if extra:
+                label += " (" + ", ".join(extra) + ")"
+        elif name == "write_file":
+            content = str(args.get("content", ""))
+            label = f"write_file {args.get('path', '')} ({self.tr('chars_short', n=len(content))})"
+        elif name == "patch_file":
+            label = f"patch_file {args.get('path', '')}"
+        elif name == "grep":
+            pattern = self._short_value(args.get("pattern", ""), 50)
+            path = args.get("path") or "."
+            glob = args.get("glob")
+            suffix = f" · glob={glob}" if glob and glob != "*" else ""
+            label = f'grep "{pattern}" · {path}{suffix}'
+        elif name == "run_command":
+            label = f"run_command: {self._short_value(args.get('command', ''), 80)}"
+        else:
+            parts = []
+            for key, value in args.items():
+                if key == "content":
+                    parts.append(f"content=<{self.tr('chars_short', n=len(str(value)))}>")
+                else:
+                    parts.append(f"{key}={self._short_value(value, 40)}")
+            label = f"{name}(" + ", ".join(parts)[:100] + ")"
+        return self.masker.mask(" ".join(label.split()))
+
+    def tool_args_text(self, args: dict) -> str:
+        safe = {}
+        for key, value in (args or {}).items():
+            if isinstance(value, str) and len(value) > 2000:
+                safe[key] = f"{value[:2000]}… <ещё {len(value) - 2000} симв.>"
+            else:
+                safe[key] = value
+        return self.masker.mask(json.dumps(safe, ensure_ascii=False, indent=2))
+
+    def step_line(self, step, expanded: bool = False) -> str:
+        arrow = "▾" if expanded else "▸"
+        status = "✗" if step.result.lstrip().startswith("❌") else "✓"
+        return f"{arrow} {step.index}. 🔧 {step.summary}  {status}"
+
+    def step_detail_lines(self, step) -> list[tuple[str, str]]:
+        lines = [("label", self.tr("steps_args_label"))]
+        lines.extend(("arg", line) for line in (step.args.splitlines() or [""]))
+        lines.append(("label", self.tr("steps_result_label")))
+        lines.extend(("result", line) for line in (step.result.splitlines() or [""]))
+        return lines
+
+    def tool_step(self, step) -> None:
+        failed = step.result.lstrip().startswith("❌")
+        status = "[red]✗[/]" if failed else "[green]✓[/]"
+        self.console.print(f"  [dim]▸[/] [bold]{step.index}.[/] 🔧 {escape(step.summary)}  {status}")
+        if not self._steps_hint_shown:
+            self._steps_hint_shown = True
+            self.console.print(f"    [dim]{escape(self.tr('steps_inline_hint'))}[/]")
+
+    def print_steps(self, steps) -> None:
+        for step in steps:
+            self.console.print(f"  {escape(self.step_line(step))}")
+        self.console.print(f"  [dim]{escape(self.tr('steps_hint'))}[/]")
+
+    def show_step_details(self, step) -> None:
+        self.console.print()
+        self.console.print(f"[bold]{escape(self.step_line(step))}[/]")
+        for kind, text in self.step_detail_lines(step):
+            if kind == "label":
+                self.console.print(f"  [bold]{escape(text)}[/]")
+            else:
+                self.console.print(f"    {escape(text)}")
+        self.console.print()
 
     def table(self, title: str, columns: list[str], rows: list[tuple], header_style: str = "bold cyan") -> Table:
         table = Table(title=title, show_header=True, header_style=header_style)

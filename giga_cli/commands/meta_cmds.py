@@ -39,6 +39,8 @@ class ClearCommand(Command):
     name = "/clear"
 
     def execute(self, app, history, args):
+        app.session.steps.clear()
+        app.ui._steps_hint_shown = False
         app.ui.clear()
         app.ui.print(app.ui.tr("clear_done"))
         return CommandResult(history=app.agent.build_history())
@@ -51,6 +53,7 @@ class ResetCommand(Command):
         app.session.snapshots.clear()
         app.session.edit_stack.clear()
         app.session.context_files.clear()
+        app.session.steps.clear()
         app.session.tokens_est = 0
         app.ui.print(app.ui.tr("reset_done"))
         return CommandResult(history=app.agent.build_history())
@@ -61,6 +64,7 @@ class NewCommand(Command):
 
     def execute(self, app, history, args):
         app.session.new()
+        app.ui._steps_hint_shown = False
         app.session.log_event("start", f"mode={app.config.mode} plan={app.config.plan_mode} workdir={app.workdir}")
         app.ui.print(app.ui.tr("new_session", id=app.session.id))
         return CommandResult(history=app.agent.build_history())

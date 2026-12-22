@@ -7,12 +7,24 @@ import re
 import shutil
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 from .security import PathGuard, SecretMasker
 from .utils import is_binary, load_ignore_patterns, is_ignored, read_text_auto
+
+
+@dataclass
+class ToolStep:
+    """Один свёрнутый шаг агента (вызов инструмента + его результат)."""
+
+    index: int
+    name: str
+    summary: str
+    args: str
+    result: str
 
 
 class Session:
@@ -30,6 +42,7 @@ class Session:
         self.snapshots: dict[str, tuple[Optional[str], Optional[str]]] = {}
         self.edit_stack: dict[str, list[str]] = {}
         self.context_files: list[tuple[str, str]] = []
+        self.steps: list[ToolStep] = []
 
     # --- жизненный цикл ---
     def new(self) -> None:
@@ -41,6 +54,7 @@ class Session:
         self.snapshots.clear()
         self.edit_stack.clear()
         self.context_files.clear()
+        self.steps.clear()
 
     def dir(self) -> Path:
         d = self.sessions_dir / self.id
@@ -56,6 +70,21 @@ class Session:
         before = len(self.context_files)
         self.context_files[:] = [(p, t) for p, t in self.context_files if p.replace("\\", "/") != target]
         return len(self.context_files) < before
+
+    # --- шаги агента ---
+    def add_step(self, name: str, args_text: str, result: str, summary: str) -> ToolStep:
+        clean_result = self.masker.mask(result)
+        if len(clean_result) > 12000:
+            clean_result = clean_result[:12000] + "\n… (сокращено)"
+        step = ToolStep(
+            index=len(self.steps) + 1,
+            name=name,
+            summary=self.masker.mask(summary),
+            args=self.masker.mask(args_text)[:4000],
+            result=clean_result,
+        )
+        self.steps.append(step)
+        return step
 
     # --- снапшоты и diff ---
     def take_snapshot(self, path: str, before: str) -> None:

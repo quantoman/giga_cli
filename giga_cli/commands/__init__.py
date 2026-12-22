@@ -7,7 +7,7 @@ from .file_cmds import AddCommand, ContextCommand, DiffCommand, GrepCommand, Res
 from .mcp_cmds import MCPCommand
 from .meta_cmds import BUILTIN_META_COMMANDS
 from .project_cmds import PromptCommand
-from .session_cmds import JobsCommand, KillCommand, SessionCommand
+from .session_cmds import JobsCommand, KillCommand, SessionCommand, StepsCommand
 
 
 def build_command_registry() -> CommandRegistry:
@@ -31,6 +31,7 @@ def build_command_registry() -> CommandRegistry:
         GithubCommand(),
         JobsCommand(),
         KillCommand(),
+        StepsCommand(),
         PromptCommand(),
         MCPCommand(),
     ):

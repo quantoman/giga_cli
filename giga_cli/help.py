@@ -12,6 +12,7 @@ HELP_TEXT = """## Giga CLI — справка
 - `/new` — новая сессия
 - `/export [файл]` — экспорт диалога в markdown
 - `/import <файл>` — импорт диалога (md/json)
+- `/steps [N|all]` — свёрнутый список шагов агента: `/steps` — раскрыть в интерактивном списке, `/steps N` — подробности шага
 
 ### Модели
 - `/model` — текущая модель / меню выбора
@@ -120,6 +121,7 @@ HELP_TEXT_EN = """## Giga CLI — help
 - `/new` — new session
 - `/export [file]` — export dialogue to markdown
 - `/import <file>` — import dialogue (md/json)
+- `/steps [N|all]` — collapsed list of agent steps: `/steps` opens the interactive list, `/steps N` shows step details
 
 ### Models
 - `/model` — current model / selection menu
