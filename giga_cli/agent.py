@@ -41,6 +41,7 @@ class Agent:
         self.session = session
         self.ui = ui
         self.masker = masker
+        self.last_answer_streamed = False
 
     def load_project_instructions(self) -> str:
         """GIGA.md (приоритет) / AGENTS.md и .giga/rules/*.md из рабочей папки."""
@@ -98,28 +99,41 @@ class Agent:
         limit = max(1, int(self.config.max_tokens_per_session))
         return used, limit
 
-    def ask(self, history: list, depth: int = 0, cancel_event=None) -> str:
+    def ask(self, history: list, depth: int = 0, cancel_event=None, stream: bool = True) -> str:
         """Потоковый запрос к модели; при tool_calls выполняет инструменты и продолжает.
 
         cancel_event (threading.Event | None) — установлен, если пользователь нажал Esc/Ctrl+C.
+        stream=False отключает показ ответа в рамке (для режима одной задачи).
         """
-        if depth > self.MAX_TOOL_DEPTH:
-            return "⚠️ остановлено: слишком много последовательных вызовов инструментов (лимит 12)"
+        text, streamed = self._ask(history, depth=depth, cancel_event=cancel_event, stream=stream)
+        self.last_answer_streamed = streamed
+        return text
 
+    def _ask(self, history: list, depth: int = 0, cancel_event=None, stream: bool = True) -> tuple[str, bool]:
+        if depth > self.MAX_TOOL_DEPTH:
+            return "⚠️ остановлено: слишком много последовательных вызовов инструментов (лимит 12)", False
+
+        streamed = False
         with self.ui.make_live(self.ui.spinner()) as live:
             try:
                 response = self.llm.stream_chat(history, self.tools.specs())
             except KeyboardInterrupt:
-                return "⏹ прервано пользователем (Ctrl+C)"
+                return "⏹ прервано пользователем (Ctrl+C)", False
             except Exception as e:
-                return f"❌ ошибка запроса к модели: {self.masker.mask(str(e))}"
+                return f"❌ ошибка запроса к модели: {self.masker.mask(str(e))}", False
 
-            buf, tokens, start = "", 0, None
+            buf, tokens, start, tps, elapsed = "", 0, None, 0.0, 0.0
             tool_calls_buffer: list[dict] = []
             try:
                 for chunk in response:
                     if cancel_event is not None and cancel_event.is_set():
-                        return "⏹ прервано пользователем (Esc)"
+                        note = "⏹ прервано пользователем (Esc)"
+                        if not buf:
+                            return note, False
+                        ans = f"{buf}\n\n{note}"
+                        if stream:
+                            live.show_answer(self.ui.answer_live(ans, tokens, tps, elapsed))
+                        return ans, streamed
                     delta = chunk.choices[0].delta if chunk.choices else None
                     if not delta:
                         continue
@@ -143,13 +157,22 @@ class Agent:
                         elapsed = time.perf_counter() - start
                         tps = tokens / elapsed if elapsed > 0 else 0.0
                         self.session.tokens_est += 1
-                        live.update(self.ui.answer_live(buf, tokens, tps, elapsed))
+                        if stream:
+                            streamed = True
+                            live.show_answer(self.ui.answer_live(buf, tokens, tps, elapsed))
             except KeyboardInterrupt:
-                return "⏹ прервано пользователем (Ctrl+C)"
+                note = "⏹ прервано пользователем (Ctrl+C)"
+                if not buf:
+                    return note, False
+                ans = f"{buf}\n\n{note}"
+                if stream:
+                    live.show_answer(self.ui.answer_live(ans, tokens, tps, elapsed))
+                return ans, streamed
 
         if tool_calls_buffer:
             if cancel_event is not None and cancel_event.is_set():
-                return "⏹ прервано пользователем (Esc)"
+                note = "⏹ прервано пользователем (Esc)"
+                return (f"{buf}\n\n{note}" if buf else note), streamed
             self.ui.print()
             assistant_tool_calls = []
             tool_messages = []
@@ -174,6 +197,6 @@ class Agent:
             history.extend(tool_messages)
             self.ui.print(self.ui.tr("continuing_after_tools"))
             self.session.log_event("tool_calls", f"{len(tool_calls_buffer)} шт.")
-            return self.ask(history, depth + 1, cancel_event=cancel_event)
+            return self._ask(history, depth + 1, cancel_event=cancel_event, stream=stream)
 
-        return buf
+        return buf, streamed

@@ -6,6 +6,7 @@ from typing import Optional, Sequence
 
 from rich import box
 from rich.console import Console, Group
+from rich.live import Live
 from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.spinner import Spinner
@@ -17,6 +18,24 @@ from .i18n import normalize_lang, translate
 from .security import SecretMasker
 from .selector import Choice, Selector, build_selector
 from .themes import get_theme
+
+
+class _AnswerLive(Live):
+    """Live-вывод ответа: спиннер стирается, а финальная рамка остаётся на экране."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, transient=True, **kwargs)
+        self.answer_shown = False
+
+    def show_answer(self, renderable) -> None:
+        self.transient = False
+        self.answer_shown = True
+        self.update(renderable)
+
+    def stop(self) -> None:
+        super().stop()
+        if not self.console.is_terminal and self.answer_shown:
+            self.console.print()
 
 
 class UI:
@@ -92,34 +111,41 @@ class UI:
     def spinner(self, text: Optional[str] = None) -> Spinner:
         return Spinner("dots", text=text or self.tr("thinking"), style="cyan")
 
-    def make_live(self, spinner: Spinner):
-        from rich.live import Live
-
-        # transient=True: потоковый предпросмотр стирается, финальный ответ печатается один раз
-        return Live(spinner, console=self.console, refresh_per_second=15, transient=True)
+    def make_live(self, spinner: Spinner) -> _AnswerLive:
+        return _AnswerLive(spinner, console=self.console, refresh_per_second=15)
 
     def progress(self, text: str) -> Group:
         return Group(Markdown(text))
 
-    def answer_live(self, text: str, tokens: int, tps: float, elapsed: float) -> Group:
-        return Group(
+    def answer_panel(self, text: str, subtitle: str = "") -> Panel:
+        color = self.theme.answer_color
+        return Panel(
             Markdown(text),
-            Text(self.tr("live_stats", tokens=tokens, tps=tps, elapsed=elapsed), style="bold yellow"),
+            title=f"[bold {color}]{self.tr('title_giga')}[/]",
+            subtitle=subtitle or None,
+            border_style=color,
+            padding=(1, 2),
         )
+
+    def answer_live(self, text: str, tokens: int, tps: float, elapsed: float) -> Panel:
+        live_stats = self.tr("live_stats", tokens=tokens, tps=tps, elapsed=elapsed)
+        return self.answer_panel(text, subtitle=f"[dim]{live_stats}[/]")
 
     # --- элементы чата ---
     def question(self, text: str) -> None:
         color = self.theme.question_color
         self.console.print(Panel(text, title=f"[bold {color}]{self.tr('title_you')}[/]", border_style=color, padding=(1, 2)))
 
-    def answer(self, text: str, stats: str, context: str = "") -> None:
-        color = self.theme.answer_color
-        self.console.print()
-        self.console.print(Panel(Markdown(text), title=f"[bold {color}]{self.tr('title_giga')}[/]", border_style=color, padding=(1, 2)))
+    def answer_stats(self, stats: str, context: str = "") -> None:
         self.console.print(f"  📊 {stats}")
         if context:
             self.console.print(f"  [dim]{context}[/]")
         self.console.print()
+
+    def answer(self, text: str, stats: str, context: str = "") -> None:
+        self.console.print()
+        self.console.print(self.answer_panel(text))
+        self.answer_stats(stats, context)
 
     def plan_panel(self, text: str) -> None:
         color = self.theme.plan_color

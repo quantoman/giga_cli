@@ -1303,6 +1303,20 @@ class TestContextUsage(BaseCase):
         self.assertEqual(out.count("🤖 Giga"), 1)
         self.assertNotIn("👤 Вы", out)
 
+    def test_streamed_answer_panel_is_not_printed_again(self):
+        app = self.make_app(
+            mode="ask",
+            responses=[[chunk_content("Потоковый ответ")]],
+            console_input=FakeConsoleInput(["привет", "/exit"]),
+        )
+        with unittest.mock.patch.object(app.ui, "answer", wraps=app.ui.answer) as answer_mock:
+            app.run_interactive()
+        self.assertTrue(app.agent.last_answer_streamed)
+        answer_mock.assert_not_called()
+        out = app.ui.console.file.getvalue()
+        self.assertEqual(out.count("Потоковый ответ"), 1)
+        self.assertEqual(out.count("🤖 Giga"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

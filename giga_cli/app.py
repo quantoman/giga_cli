@@ -93,10 +93,17 @@ class GigaApp:
         names.extend(f"/{name}" for name in self.config.custom_commands)
         return names
 
-    def _ask(self, history: list) -> str:
+    def _ask(self, history: list, stream: bool = True) -> str:
         """Запрос к агенту с возможностью прервать Esc (Windows) / Ctrl+C."""
         with InterruptWatcher() as watcher:
-            return self.agent.ask(history, cancel_event=watcher.cancelled)
+            return self.agent.ask(history, cancel_event=watcher.cancelled, stream=stream)
+
+    def _display_answer(self, ans: str, stats: str, context: str) -> None:
+        """Рамка выводится один раз: потоково или здесь, если ответ не стримился."""
+        if self.agent.last_answer_streamed:
+            self.ui.answer_stats(stats, context=context)
+        else:
+            self.ui.answer(ans, stats, context=context)
 
     # --- общие действия ---
     def run_shell(self, command: str) -> None:
@@ -117,7 +124,8 @@ class GigaApp:
         self.session.log_transcript("user", prompt)
         ans = self._ask(history)
         history.append({"role": "assistant", "content": ans})
-        self.ui.answer(ans, self.ui.tr("stats_simple", n=len(ans) // 4), context=self._context_line(history))
+        stats = self.ui.tr("stats_simple", n=len(ans) // 4)
+        self._display_answer(ans, stats, self._context_line(history))
         self.session.log_transcript("assistant", ans)
 
     def _context_line(self, history: list) -> str:
@@ -156,7 +164,7 @@ class GigaApp:
         history = self.agent.build_history()
         history.append(self._make_user_message((plan_text + "\n\n" if plan_text else "") + task))
         self.session.log_transcript("user", task)
-        ans = self._ask(history)
+        ans = self._ask(history, stream=False)
         print(ans)
         self.session.log_transcript("assistant", ans)
         return 1 if ans.startswith("❌") else 0
@@ -210,5 +218,5 @@ class GigaApp:
             ans = self._ask(history)
             history.append({"role": "assistant", "content": ans})
             stats = self.ui.tr("stats_full", n=len(ans) // 4, total=self.session.tokens_est)
-            self.ui.answer(ans, stats, context=self._context_line(history))
+            self._display_answer(ans, stats, self._context_line(history))
             self.session.log_transcript("assistant", ans)
