@@ -19,6 +19,7 @@ from .security import Approver, CommandPolicy, PathGuard, SecretMasker
 from .session import Session
 from .tools import CommandRunner, build_tool_registry
 from .ui import UI
+from .utils import configure_utf8_stdio
 
 
 class GigaApp:
@@ -150,6 +151,7 @@ class GigaApp:
 
     # --- режим одной задачи (non-interactive) ---
     def run_task(self, task: str) -> int:
+        configure_utf8_stdio()
         plan_text = ""
         if self.config.plan_mode:
             plan_text = self.planner.make_plan(task)

@@ -9,6 +9,7 @@ from typing import Optional
 from .app import GigaApp
 from .config import ConfigStore
 from .ui import UI
+from .utils import configure_utf8_stdio
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -24,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[list[str]] = None) -> None:
+    configure_utf8_stdio()
     args = build_parser().parse_args(argv)
     ui = UI()
     store = ConfigStore()

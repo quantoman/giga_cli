@@ -3,10 +3,23 @@ from __future__ import annotations
 
 import fnmatch
 import shutil
+import sys
 from pathlib import Path
 from typing import Optional
 
 from .constants import IGNORE_DEFAULTS
+
+
+def configure_utf8_stdio(streams=None) -> None:
+    """Переводит stdout/stderr в UTF-8, чтобы русский текст не падал в cp1252-пайпах."""
+    for stream in (sys.stdout, sys.stderr) if streams is None else streams:
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
 
 
 def read_text_auto(target: Path) -> str:

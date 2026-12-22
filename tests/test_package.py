@@ -795,6 +795,16 @@ class TestProjectLayer(BaseCase):
 
 
 class TestSettingsAndStubs(BaseCase):
+    def test_configure_utf8_stdio_enables_cyrillic_output(self):
+        from giga_cli.utils import configure_utf8_stdio
+
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        configure_utf8_stdio([stream])
+        stream.write("Готово")
+        stream.flush()
+        self.assertEqual(raw.getvalue(), "Готово".encode("utf-8"))
+
     def test_theme_config_and_command(self):
         app = self.make_app(mode="ask")
         self.assertEqual(app.config.theme, "auto")
