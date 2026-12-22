@@ -49,7 +49,7 @@ class RulesLoader:
 
 
 class UserConstitution:
-    """Глобальная конституция пользователя ~/.giga_cli/giga.md."""
+    """Глобальная конституция пользователя ~/.giga/giga.md."""
 
     MAX_CHARS = 8000
 

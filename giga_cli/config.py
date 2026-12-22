@@ -20,7 +20,6 @@ from .constants import (
     PERM_ALLOW_DEFAULT,
     PERM_DENY_DEFAULT,
     PROTECTED_FILES_DEFAULT,
-    USER_DIR_NAME,
 )
 
 
@@ -71,12 +70,8 @@ class ConfigStore:
         return self.config_dir / "reports"
 
     @property
-    def user_dir(self) -> Path:
-        return self.config_dir.parent / USER_DIR_NAME
-
-    @property
     def constitution_file(self) -> Path:
-        return self.user_dir / CONSTITUTION_FILENAME
+        return self.config_dir / CONSTITUTION_FILENAME
 
     def ensure_dirs(self) -> None:
         self.config_dir.mkdir(parents=True, exist_ok=True)

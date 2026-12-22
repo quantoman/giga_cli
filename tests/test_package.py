@@ -731,7 +731,7 @@ class TestProjectLayer(BaseCase):
     def test_user_constitution_loaded_into_system_prompt(self):
         app = self.make_app(mode="ask")
         path = app.store.constitution_file
-        self.assertEqual(path, self.tmp / ".giga_cli" / "giga.md")
+        self.assertEqual(path, self.tmp / ".giga" / "giga.md")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# giga.md\nВсегда отвечай кратко и по делу.\n", encoding="utf-8")
         prompt = app.agent.system_prompt()

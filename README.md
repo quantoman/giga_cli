@@ -37,7 +37,7 @@
 | Режимы | `ask`, `full-auto`, `read-only`, `plan`, `--workdir`, `--lang` |
 | Сессии | Логи, снапшоты, `/diff`, `/revert`, `/restore`, `/export`, `/import`, `/session` |
 | Консоль | История ввода (`↑/↓`, `Ctrl+R`), `Tab`-автодополнение, `Alt+Enter`, `Ctrl+K`, `Ctrl+L`, `Esc` — прервать ответ |
-| Проектный слой | `~/.giga_cli/giga.md` (глобальная конституция), `.giga/config.toml`, `.giga/rules/*.md`, `.giga/prompts/*.md`, `.giga/hooks/`, `.giga/commit_template.txt` |
+| Проектный слой | `~/.giga/giga.md` (глобальная конституция), `.giga/config.toml`, `.giga/rules/*.md`, `.giga/prompts/*.md`, `.giga/hooks/`, `.giga/commit_template.txt` |
 | Расширения | MCP-серверы (`~/.giga/mcp.json`, `.giga/mcp.json`), хуки на события, кастомные команды |
 | Мультимодальность | Изображения для vision-моделей, извлечение текста из PDF |
 | Настройки | Темы TUI, права команд `allow/ask/deny`, `/doctor`, `/update` |

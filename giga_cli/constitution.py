@@ -137,7 +137,7 @@ def compose_constitution(app, answers: list[tuple[str, str]], lang: str) -> str:
 
 
 def run_constitution_interview(app, path: Optional[Path] = None) -> bool:
-    """Проводит интервью и записывает giga.md в ~/.giga_cli/ (или указанный путь)."""
+    """Проводит интервью и записывает giga.md в ~/.giga/ (или указанный путь)."""
     ui = app.ui
     lang = "en" if ui.lang == "en" else "ru"
     data = INTERVIEW[lang]
