@@ -33,7 +33,7 @@ class Config:
     plan_mode: bool = False
     format_on_edit: bool = True
     lint_on_edit: bool = True
-    max_tokens_per_session: int = 100000
+    max_tokens_per_session: int = 1000000
     budget_rub_per_session: float = 50.0
     timeout_command_sec: int = 120
     rate_rub_per_1k_tokens: float = 0.0

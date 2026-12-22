@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 APP_NAME = "giga"
-VERSION = "0.6.11"
+VERSION = "0.6.12"
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = PACKAGE_DIR.parent
@@ -20,7 +20,7 @@ theme = "auto"               # тема TUI: auto | dark | light
 mode = "ask"                 # ask | full-auto | read-only
 format_on_edit = true
 lint_on_edit = true
-max_tokens_per_session = 100000
+max_tokens_per_session = 1000000
 budget_rub_per_session = 50.0
 timeout_command_sec = 120
 rate_rub_per_1k_tokens = 0.0  # тариф GigaChat: заполните, чтобы /session считал ₽

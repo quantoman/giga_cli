@@ -213,7 +213,7 @@ lang = "ru"
 mode = "ask"                    # ask | full-auto | read-only
 format_on_edit = true           # ruff format / prettier / gofmt после правки
 lint_on_edit = true             # до 3 итераций авто-фикса, потом спрашиваем
-max_tokens_per_session = 100000
+max_tokens_per_session = 1000000
 budget_rub_per_session = 50.0
 timeout_command_sec = 120
 

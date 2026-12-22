@@ -1287,9 +1287,10 @@ class TestContextUsage(BaseCase):
         app.run_interactive()
         out = app.ui.console.file.getvalue()
         self.assertIn("контекст: ~", out)
-        self.assertIn("/ 100 000 ток.", out)
+        self.assertIn("/ 1 000 000 ток.", out)
         _, limit = app.agent.context_usage(app.agent.build_history())
         self.assertEqual(limit, app.config.max_tokens_per_session)
+        self.assertEqual(limit, 1_000_000)
 
     def test_interactive_does_not_duplicate_question_or_answer(self):
         app = self.make_app(
