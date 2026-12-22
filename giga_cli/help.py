@@ -76,6 +76,7 @@ HELP_TEXT = """## Giga CLI — справка
 - `/kill <n>` — убить фоновую задачу
 
 ### Проект
+- `~/.giga_cli/giga.md` — глобальная конституция пользователя, всегда подключается к системному промпту · `/constitution [setup|show]`
 - `.giga/config.toml` — локальный конфиг проекта (переопределяет ~/.giga/config.toml)
 - `.giga/rules/*.md` — правила проекта (подмешиваются в системный промпт)
 - `.giga/prompts/*.md` — шаблоны промптов · `/prompt [имя] [доп. текст]` · `/prompts` — список
@@ -185,6 +186,7 @@ HELP_TEXT_EN = """## Giga CLI — help
 - `/kill <n>` — stop a background job
 
 ### Project
+- `~/.giga_cli/giga.md` — global user constitution, always attached to the system prompt · `/constitution [setup|show]`
 - `.giga/config.toml` — local project config (overrides ~/.giga/config.toml)
 - `.giga/rules/*.md` — project rules (injected into the system prompt)
 - `.giga/prompts/*.md` — prompt templates · `/prompt [name] [extra text]` · `/prompts` — list

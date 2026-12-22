@@ -37,7 +37,7 @@
 | Режимы | `ask`, `full-auto`, `read-only`, `plan`, `--workdir`, `--lang` |
 | Сессии | Логи, снапшоты, `/diff`, `/revert`, `/restore`, `/export`, `/import`, `/session` |
 | Консоль | История ввода (`↑/↓`, `Ctrl+R`), `Tab`-автодополнение, `Alt+Enter`, `Ctrl+K`, `Ctrl+L`, `Esc` — прервать ответ |
-| Проектный слой | `.giga/config.toml`, `.giga/rules/*.md`, `.giga/prompts/*.md`, `.giga/hooks/`, `.giga/commit_template.txt` |
+| Проектный слой | `~/.giga_cli/giga.md` (глобальная конституция), `.giga/config.toml`, `.giga/rules/*.md`, `.giga/prompts/*.md`, `.giga/hooks/`, `.giga/commit_template.txt` |
 | Расширения | MCP-серверы (`~/.giga/mcp.json`, `.giga/mcp.json`), хуки на события, кастомные команды |
 | Мультимодальность | Изображения для vision-моделей, извлечение текста из PDF |
 | Настройки | Темы TUI, права команд `allow/ask/deny`, `/doctor`, `/update` |
@@ -121,7 +121,7 @@ python -m giga_cli                      # запуск модулем
 
 | Группа | Команды |
 |---|---|
-| Сессия | `/help`, `/exit`, `/quit`, `/clear`, `/reset`, `/new`, `/compact`, `/export`, `/import`, `/steps [N\|all]` |
+| Сессия | `/help`, `/exit`, `/quit`, `/clear`, `/reset`, `/new`, `/compact`, `/export`, `/import`, `/steps [N\|all]`, `/constitution [setup\|show]` |
 | Модели | `/model`, `/model list`, `/model <имя>` |
 | Режимы | `/mode`, `/plan [on\|off]`, `/read-only`, `/full-auto`, `/lang ru\|en` |
 | Права | `/permissions`, `/permissions allow\|deny\|remove <шаблон>`, `/permissions reset`, `/permissions edit` |

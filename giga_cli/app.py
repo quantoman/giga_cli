@@ -63,7 +63,10 @@ class GigaApp:
         self.mcp = MCPManager(self.workdir, self.store.config_dir, self.session)
         self._mcp_tool_names: list[str] = []
         self.reload_mcp()
-        self.agent = Agent(self.llm, self.tools, config, self.workdir, self.session, self.ui, self.masker)
+        self.agent = Agent(
+            self.llm, self.tools, config, self.workdir, self.session, self.ui, self.masker,
+            constitution_path=self.store.constitution_file,
+        )
         self.planner = Planner(self.llm, self.masker)
         self.commands = build_command_registry()
         self.console_input = console_input or build_console_input(
@@ -171,9 +174,29 @@ class GigaApp:
         self.session.log_transcript("assistant", ans)
         return 1 if ans.startswith("❌") else 0
 
+    def maybe_setup_constitution(self) -> None:
+        """При первом интерактивном запуске предлагает настроить giga.md."""
+        if self.config.constitution_prompted or self.store.constitution_file.exists():
+            return
+        try:
+            interactive = bool(self.ui.console.is_terminal and sys.stdin and sys.stdin.isatty())
+        except Exception:
+            interactive = False
+        if not interactive:
+            return
+        from .constitution import offer_constitution_setup
+
+        offer_constitution_setup(self)
+        self.config.constitution_prompted = True
+        try:
+            self.store.save(self.config)
+        except Exception:
+            pass
+
     # --- интерактивный цикл ---
     def run_interactive(self) -> None:
         self.ui.banner(self.config, self.workdir)
+        self.maybe_setup_constitution()
         history = self.agent.build_history()
 
         while True:

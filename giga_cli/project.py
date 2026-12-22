@@ -48,6 +48,32 @@ class RulesLoader:
         return "\n\n".join(parts)
 
 
+class UserConstitution:
+    """Глобальная конституция пользователя ~/.giga_cli/giga.md."""
+
+    MAX_CHARS = 8000
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def exists(self) -> bool:
+        return self.path.is_file()
+
+    def load(self, limit: int = MAX_CHARS) -> str:
+        if not self.exists():
+            return ""
+        try:
+            text = read_text_auto(self.path).strip()
+        except Exception:
+            return ""
+        return text[:limit]
+
+    def save(self, text: str) -> Path:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(text.rstrip() + "\n", encoding="utf-8")
+        return self.path
+
+
 class PromptTemplates:
     """Шаблоны задач из .giga/prompts/*.md."""
 

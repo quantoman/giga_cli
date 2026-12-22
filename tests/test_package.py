@@ -453,7 +453,7 @@ class TestToolsAndCommands(BaseCase):
         for required in ("/help", "/mode", "/plan", "/add", "/rm", "/grep", "/diff", "/revert",
                          "/restore", "/run", "/test", "/lint", "/fmt", "/git", "/github", "/jobs",
                          "/kill", "/session", "/steps", "/doctor", "/compact", "/export", "/import", "/new",
-                         "/prompt", "/prompts"):
+                         "/constitution", "/prompt", "/prompts"):
             self.assertIn(required, names)
 
 
@@ -727,6 +727,105 @@ class TestProjectLayer(BaseCase):
         prompt = app.agent.system_prompt()
         self.assertIn("Правило GIGA", prompt)
         self.assertIn("Правило стиля проекта", prompt)
+
+    def test_user_constitution_loaded_into_system_prompt(self):
+        app = self.make_app(mode="ask")
+        path = app.store.constitution_file
+        self.assertEqual(path, self.tmp / ".giga_cli" / "giga.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# giga.md\nВсегда отвечай кратко и по делу.\n", encoding="utf-8")
+        prompt = app.agent.system_prompt()
+        self.assertIn("Всегда отвечай кратко и по делу.", prompt)
+        self.assertIn("Конституция пользователя", prompt)
+
+    def test_constitution_interview_writes_giga_md(self):
+        from giga_cli.constitution import run_constitution_interview
+
+        app = self.make_app(mode="ask")
+        answers = iter([
+            "Аслан, разработчик",
+            "Помогать с кодом",
+            "Кратко",
+            "Python, Windows",
+            "Писать тесты",
+            "Не трогать прод",
+        ])
+        app.ui.input = lambda prompt: next(answers)
+        calls = []
+
+        def fake_complete(messages, max_tokens=900, temperature=0.3, stream=False):
+            calls.append(messages)
+            return (
+                "```markdown\n# giga.md — конституция пользователя\n\n"
+                "## Профиль пользователя\n- Аслан, разработчик\n```"
+            )
+
+        app.llm.complete = fake_complete
+        ok = run_constitution_interview(app)
+        self.assertTrue(ok)
+        path = app.store.constitution_file
+        self.assertTrue(path.exists())
+        text = path.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# giga.md — конституция пользователя"))
+        self.assertIn("Аслан, разработчик", text)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("Помогать с кодом", calls[0][1]["content"])
+
+    def test_constitution_interview_falls_back_to_template(self):
+        from giga_cli.constitution import run_constitution_interview
+
+        app = self.make_app(mode="ask")
+        answers = iter(["Иван", "", "", "Go", "", "Без удаления файлов"])
+        app.ui.input = lambda prompt: next(answers)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("offline")
+
+        app.llm.complete = fail
+        ok = run_constitution_interview(app)
+        self.assertTrue(ok)
+        text = app.store.constitution_file.read_text(encoding="utf-8")
+        self.assertIn("# giga.md — конституция пользователя", text)
+        self.assertIn("## Профиль пользователя", text)
+        self.assertIn("- Иван", text)
+        self.assertIn("- не указано", text)
+        self.assertIn("- Без удаления файлов", text)
+
+    def test_constitution_command_show_and_setup(self):
+        app = self.make_app(mode="ask")
+        target = app.store.constitution_file
+        app.commands.get("/constitution").execute(app, [], "")
+        self.assertIn("giga.md ещё не создан", app.ui.console.file.getvalue())
+
+        answers = iter(["Тест", "Цель", "Стиль", "Стек", "Правила", "Ограничения"])
+        app.ui.input = lambda prompt: next(answers)
+        app.llm.complete = lambda messages, **kwargs: (
+            "# giga.md — конституция пользователя\n\n## Профиль пользователя\n- Тест"
+        )
+        history = app.agent.build_history()
+        app.commands.get("/constitution").execute(app, history, "setup")
+        self.assertTrue(target.exists())
+        self.assertIn("Тест", history[0]["content"])
+        app.commands.get("/constitution").execute(app, history, "")
+        self.assertIn("giga.md:", app.ui.console.file.getvalue())
+        app.commands.get("/constitution").execute(app, history, "bad")
+        self.assertIn("использование: /constitution", app.ui.console.file.getvalue())
+
+    def test_first_run_offers_constitution_once(self):
+        app = self.make_app(mode="ask")
+        app.ui.confirm = lambda prompt, default=False, **kwargs: False
+        with unittest.mock.patch("giga_cli.app.sys.stdin") as fake_stdin, \
+                unittest.mock.patch.object(Console, "is_terminal", new_callable=unittest.mock.PropertyMock, return_value=True):
+            fake_stdin.isatty.return_value = True
+            app.maybe_setup_constitution()
+        self.assertTrue(app.config.constitution_prompted)
+        self.assertIn("giga.md", app.ui.console.file.getvalue())
+        self.assertFalse(app.store.constitution_file.exists())
+
+        # повторно не предлагает
+        app.ui.confirm = lambda prompt, default=False, **kwargs: self.fail("повторное предложение")
+        app.config.constitution_prompted = True
+        app.maybe_setup_constitution()
 
     def test_prompt_templates_command(self):
         app = self.make_app()

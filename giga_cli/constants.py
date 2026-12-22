@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 APP_NAME = "giga"
-VERSION = "0.6.14"
+VERSION = "0.6.15"
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = PACKAGE_DIR.parent
@@ -12,6 +12,8 @@ PROJECT_DIR = PACKAGE_DIR.parent
 BASE_URL = "https://foundation-models.api.cloud.ru/v1"
 DEFAULT_MODEL = "GigaChat/GigaChat-4-708B-A41"
 DEFAULT_CONFIG_DIR = Path.home() / ".giga"
+USER_DIR_NAME = ".giga_cli"
+CONSTITUTION_FILENAME = "giga.md"
 
 DEFAULT_CONFIG_TOML = '''# Giga CLI — глобальный конфиг (см. «Фичи giga_cli.md», раздел 4)
 model = "GigaChat/GigaChat-4-708B-A41"
@@ -24,6 +26,7 @@ max_tokens_per_session = 1000000
 budget_rub_per_session = 50.0
 timeout_command_sec = 120
 rate_rub_per_1k_tokens = 0.0  # тариф GigaChat: заполните, чтобы /session считал ₽
+constitution_prompted = false  # спрашивать ли giga.md при первом запуске
 
 protected_files = [".env", "LICENSE", "migrations/"]
 

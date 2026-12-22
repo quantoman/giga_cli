@@ -13,12 +13,14 @@ except ImportError:  # pragma: no cover - Python < 3.11
     tomllib = None
 
 from .constants import (
+    CONSTITUTION_FILENAME,
     DEFAULT_CONFIG_DIR,
     DEFAULT_MODEL,
     OUTBOUND_ALLOW_DEFAULT,
     PERM_ALLOW_DEFAULT,
     PERM_DENY_DEFAULT,
     PROTECTED_FILES_DEFAULT,
+    USER_DIR_NAME,
 )
 
 
@@ -42,6 +44,7 @@ class Config:
     perm_deny: list[str] = field(default_factory=lambda: list(PERM_DENY_DEFAULT))
     outbound_allow: list[str] = field(default_factory=lambda: list(OUTBOUND_ALLOW_DEFAULT))
     custom_commands: dict[str, str] = field(default_factory=dict)
+    constitution_prompted: bool = False
     config_dir: Path = field(default=DEFAULT_CONFIG_DIR, repr=False, compare=False)
 
     @property
@@ -66,6 +69,14 @@ class ConfigStore:
     @property
     def reports_dir(self) -> Path:
         return self.config_dir / "reports"
+
+    @property
+    def user_dir(self) -> Path:
+        return self.config_dir.parent / USER_DIR_NAME
+
+    @property
+    def constitution_file(self) -> Path:
+        return self.user_dir / CONSTITUTION_FILENAME
 
     def ensure_dirs(self) -> None:
         self.config_dir.mkdir(parents=True, exist_ok=True)
@@ -113,6 +124,7 @@ class ConfigStore:
         network = raw.get("network", {}) or {}
         cfg.outbound_allow = list(network.get("outbound_allow", cfg.outbound_allow))
         cfg.custom_commands = dict(raw.get("commands", {}) or {})
+        cfg.constitution_prompted = bool(raw.get("constitution_prompted", cfg.constitution_prompted))
         return cfg
 
     def save(self, cfg: Config) -> None:
@@ -129,6 +141,7 @@ class ConfigStore:
             f"budget_rub_per_session = {cfg.budget_rub_per_session}",
             f"timeout_command_sec = {cfg.timeout_command_sec}",
             f"rate_rub_per_1k_tokens = {cfg.rate_rub_per_1k_tokens}",
+            f"constitution_prompted = {str(cfg.constitution_prompted).lower()}",
             "protected_files = " + json.dumps(cfg.protected_files, ensure_ascii=False),
             "",
             "[permissions]",

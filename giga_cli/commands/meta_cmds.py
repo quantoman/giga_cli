@@ -137,6 +137,35 @@ class ImportCommand(Command):
         return CommandResult(history=history + messages)
 
 
+class ConstitutionCommand(Command):
+    name = "/constitution"
+
+    def execute(self, app, history, args):
+        ui = app.ui
+        target = app.store.constitution_file
+        sub = args.strip().lower()
+        if sub in ("", "show"):
+            if not target.exists():
+                ui.print(ui.tr("constitution_none", path=target))
+                return CommandResult()
+            ui.print(ui.tr("constitution_file", path=target))
+            ui.print(target.read_text(encoding="utf-8"))
+            return CommandResult()
+        if sub == "setup":
+            from ..constitution import run_constitution_interview
+
+            if run_constitution_interview(app, target):
+                app.agent.refresh_system_prompt(history)
+                app.config.constitution_prompted = True
+                try:
+                    app.store.save(app.config)
+                except Exception:
+                    pass
+            return CommandResult()
+        ui.print(ui.tr("constitution_usage"))
+        return CommandResult()
+
+
 class ConfigCommand(Command):
     name = "/config"
 
@@ -588,6 +617,7 @@ BUILTIN_META_COMMANDS = [
     CompactCommand(),
     ExportCommand(),
     ImportCommand(),
+    ConstitutionCommand(),
     ConfigCommand(),
     UpdateCommand(),
     BugCommand(),
