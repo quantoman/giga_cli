@@ -14,6 +14,7 @@
 - [Возможности](#возможности)
 - [Требования](#требования)
 - [Установка](#установка)
+- [Если команда giga не найдена (PATH)](#если-команда-giga-не-найдена-path)
 - [API-ключ и первый запуск](#api-ключ-и-первый-запуск)
 - [Запуск и флаги](#запуск-и-флаги)
 - [Команды](#команды)
@@ -66,6 +67,47 @@ git clone https://github.com/quantoman/giga_cli.git
 cd giga_cli
 pip install -e .
 ```
+
+---
+
+## Если команда `giga` не найдена (PATH)
+
+Если после установки терминал пишет `giga: command not found` / `«giga» не распознан как имя командлета`, значит папка со скриптом `giga` (или `giga.exe`) не попадает в `PATH`. Обычно она лежит в `Scripts` (Windows) или `bin` (macOS/Linux) вашего Python-окружения.
+
+Сначала проверьте, куда pip поставил скрипт:
+
+```bash
+python -m pip show -f giga-cli     # покажет Location; скрипт — в Scripts/ или bin/ этого окружения
+```
+
+**Windows (PowerShell)** — добавить папку `Scripts` вашего Python в пользовательский `PATH`:
+
+```powershell
+$gigaScripts = python -c "import sysconfig; print(sysconfig.get_path('scripts'))"
+[Environment]::SetEnvironmentVariable(
+  "Path",
+  [Environment]::GetEnvironmentVariable("Path", "User") + ";$gigaScripts",
+  "User"
+)
+```
+
+Если использовали venv, Python — это `venv\Scripts\python.exe`, и его `Scripts` также нужно добавить в `PATH` (или активировать venv перед запуском: `.\venv\Scripts\Activate.ps1`). После изменения `PATH` откройте новый терминал и проверьте `giga --version` (либо `giga --help`).
+
+**macOS/Linux** — добавить `bin` текущего Python в `PATH` (например, в `~/.zshrc`, `~/.bashrc` или `~/.profile`):
+
+```bash
+export PATH="$(python -c "import sysconfig; print(sysconfig.get_path('scripts'))"):$PATH"
+```
+
+Затем `source ~/.zshrc` (или `~/.bashrc`) и проверьте `giga --version`.
+
+**Быстрый обходной путь без изменения `PATH`** — запуск модулем (работает всегда, если пакет установлен в окружение):
+
+```bash
+python -m giga_cli
+```
+
+Если pip установил пакет в пользовательскую схему (Windows: `%APPDATA%\Python\Python3xx\Scripts`, Linux/macOS: `~/.local/bin`), добавьте именно эту папку — её путь покажет `python -m pip show -f giga-cli`. После правки `PATH` обязательно перезапустите терминал.
 
 ---
 
